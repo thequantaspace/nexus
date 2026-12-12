@@ -15,9 +15,9 @@ Holds WebSocket connections and pushes live updates, like new messages and typin
 - Keeps an in-memory map of channel subscriptions.
 - With multiple replicas on subscription, it needs fan-out between pods. Fan-out goes through the tenant's Redis.
 
-## Ingress
+## Routing
 
-Needs WebSocket-friendly annotations, such as longer proxy read and send timeouts.
+Needs long-lived connection timeouts on its route, configured through Envoy Gateway route timeouts or a policy. The exact mechanism is settled when the service is built.
 
 ## Scaling
 
@@ -25,7 +25,7 @@ Free gets 1 replica. Subscription gets 2 or more replicas and an HPA.
 
 ## Helm chart and operator
 
-- Chart at `/charts/realtime-gateway`. Its `values.yaml` defaults are the image, `replicaCount: 1`, autoscaling off, `authUrl`, and the WebSocket timeouts used in the ingress annotations.
+- Chart at `/charts/realtime-gateway`. Its `values.yaml` defaults are the image, `replicaCount: 1`, autoscaling off, `authUrl`, and the WebSocket timeouts for its route.
 - Its Helm operator lives at `/operators/helm/realtime-gateway` and watches the `RealtimeGateway` kind in `nexus.quantaspace.com/v1alpha1`.
 - The tenant operator creates its CR after auth is ready.
 

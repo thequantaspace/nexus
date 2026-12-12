@@ -14,7 +14,8 @@ Handles users, logins and tokens for one tenant. Every other service depends on 
 
 ## Admin bootstrap
 
-- The bootstrap starts only after the Tenant reaches Ready, meaning every service CR is Ready and a smoke check through the tenant URL passes.
+- The bootstrap starts only after the Tenant's TenantReady condition is True, meaning the namespace, every service CR and the tenant's route are ready.
+- After TenantReady, the operator also runs a smoke check through the tenant URL, and the bootstrap starts only once it passes.
 - The operator calls `POST /users` to create the admin from `spec.admin`, with the role `workspace-admin` and full access. The account is created as `pending`, with no password.
 - Auth issues a single-use setup token, stored hashed, that expires after 72 hours (configurable).
 - `POST /setup` takes the token and a new password. It sets the password, marks the account `active`, and invalidates the token.

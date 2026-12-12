@@ -1,0 +1,41 @@
+# Local verification evidence (never committed)
+.verification/
+
+# Go
+/bin/
+*.exe
+*.test
+*.out
+cover.out
+coverage.*
+vendor/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Rust
+target/
+
+# Helm
+*.tgz
+charts/*/charts/
+
+# Editors and OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Local env files
+.env
+.env.*
+kubeconfig*
