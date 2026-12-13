@@ -14,7 +14,8 @@
 # limitations under the License.
 
 # Builds the six service images and the eight operator images, loads them into the kind cluster
-# and installs the operators in the namespace nexus-system.
+# and installs the operators in the namespace nexus-system. It also grants the TLM tenant operator the eight
+# Nexus kinds (deploy/tlm/tenant-operator-rbac.yaml), since TLM itself knows no app kinds.
 # Usage: hack/install-operators.sh [name ...]   (default: all eight; names are chart names)
 # Safe to rerun: content tags mean an unchanged build loads nothing and rolls nothing.
 # Env: CLUSTER_NAME (tlm), DOCKER_BUILD_NETWORK (host), WAIT_TIMEOUT (300s).
@@ -83,6 +84,8 @@ main() {
 
   log "applying the namespace nexus-system"
   k apply --server-side --force-conflicts -f "${ROOT}/operators/helm/namespace.yaml" >&2
+  log "granting the TLM tenant operator the Nexus kinds"
+  k apply --server-side --force-conflicts -f "${ROOT}/deploy/tlm/tenant-operator-rbac.yaml" >&2
   for name in "${names[@]}"; do
     tag=""
     if is_service "${name}"; then

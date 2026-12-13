@@ -55,16 +55,14 @@ for name in "${NAMES[@]}"; do
   printf 'subjectAltName=DNS:%s\nextendedKeyUsage=serverAuth\n' "$bp" > srv.ext
   openssl x509 -req -in srv.csr -CA ca.crt -CAkey ca.key -CAcreateserial -out tls/tls.crt -days 1 -extfile srv.ext 2>/dev/null
   cp ca.crt tls/ca.crt; chmod -R a+rX tls
-  mkdir -p "$TMP/config"; echo '{"crossTenantCommunication": true}' > "$TMP/config/features.json"; chmod -R a+rX "$TMP/config"
 
   CID=$(docker run -d --read-only --tmpfs /tmp --user 65532:65532 --cap-drop ALL --network host \
     -e TENANT_NAME=contract -e PORT=18443 -e ADMIN_PORT=19090 \
-    -e OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:1 -v "$TMP/tls:/etc/nexus/tls:ro" -v "$TMP/config:/etc/nexus/config:ro" "nexus-$name:dev")
+    -e OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:1 -v "$TMP/tls:/etc/nexus/tls:ro" "nexus-$name:dev")
   for _ in $(seq 40); do curl -sf http://127.0.0.1:19090/readyz >/dev/null 2>&1 && break; sleep 0.25; done
 
-  case $name in workspace|messaging)
-    check "$name" "startup log shows crossTenantCommunication true" bash -c "docker logs $CID 2>&1 | grep -Eq 'cross_tenant_communication\"?: ?true'" ;;
-  esac
+  # Decision 36: no service reads a features file, so the container starts without /etc/nexus/config.
+  check "$name" "startup log names no features file" bash -c "! docker logs $CID 2>&1 | grep -qi features"
 
   mtls=(curl -sf --cacert ca.crt --cert client.crt --key client.key --resolve "$bp:18443:127.0.0.1")
   check "$name" "admin /healthz 200" curl -sf http://127.0.0.1:19090/healthz

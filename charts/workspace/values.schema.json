@@ -75,15 +75,6 @@
       "type": "string",
       "format": "uri"
     },
-    "features": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "crossTenantCommunication": {
-          "type": "boolean"
-        }
-      }
-    },
     "podDisruptionBudget": {
       "type": "object",
       "additionalProperties": false,

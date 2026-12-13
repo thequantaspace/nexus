@@ -95,11 +95,6 @@ spec:
               notifyUrl:
                 type: string
                 format: uri
-              features:
-                type: object
-                properties:
-                  crossTenantCommunication:
-                    type: boolean
               podDisruptionBudget:
                 type: object
                 properties:

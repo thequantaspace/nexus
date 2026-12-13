@@ -56,7 +56,7 @@ KINDS += [
     Kind("redis", "free", "free", _set(["replicas"], 2),
          lambda ns: kj("-n", ns, "get", "sts", "-l", instance_sel("redis"))["items"][0]["spec"]["replicas"] == 2,
          "replicas 1 -> 2"),
-    Kind("postgres", "subscription", "subscription-cross", _set(["instances"], 2),
+    Kind("postgres", "subscription", "subscription", _set(["instances"], 2),
          lambda ns: kj("-n", ns, "get", "cluster.postgresql.cnpg.io", "postgres-db")["spec"]["instances"] == 2,
          "instances 3 -> 2", ready_timeout=600),
 ]

@@ -14,62 +14,18 @@
 
 package config
 
-import (
-	"os"
-	"path/filepath"
-	"testing"
-)
+import "testing"
 
 func env(m map[string]string) func(string) (string, bool) {
 	return func(k string) (string, bool) { v, ok := m[k]; return v, ok }
 }
 
-func features(t *testing.T, content string) string {
-	t.Helper()
-	p := filepath.Join(t.TempDir(), "features.json")
-	if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return p
-}
-
-func base(t *testing.T) map[string]string {
-	return map[string]string{"TENANT_NAME": "t1", "FEATURES_FILE": features(t, `{"crossTenantCommunication": false}`)}
-}
-
-func TestFeatures(t *testing.T) {
-	for content, want := range map[string]bool{
-		`{"crossTenantCommunication": true}` + "\n":  true,
-		`{"crossTenantCommunication": false}` + "\n": false,
-	} {
-		c, err := Parse(env(map[string]string{"TENANT_NAME": "t1", "FEATURES_FILE": features(t, content)}))
-		if err != nil || c.CrossTenantCommunication != want {
-			t.Errorf("%q: got %v, %v", content, c.CrossTenantCommunication, err)
-		}
-		if c.LogFields()["cross_tenant_communication"] != want {
-			t.Errorf("%q: effective value not logged", content)
-		}
-	}
-}
-
-func TestBadFeatures(t *testing.T) {
-	missing := filepath.Join(t.TempDir(), "absent.json")
-	cases := map[string]string{
-		"missing file": missing,
-		"bad json":     features(t, `{not json`),
-		"string value": features(t, `{"crossTenantCommunication": "true"}`),
-		"null value":   features(t, `{"crossTenantCommunication": null}`),
-		"absent key":   features(t, `{}`),
-	}
-	for name, path := range cases {
-		if _, err := Parse(env(map[string]string{"TENANT_NAME": "t1", "FEATURES_FILE": path})); err == nil {
-			t.Errorf("%s should fail", name)
-		}
-	}
+func base(*testing.T) map[string]string {
+	return map[string]string{"TENANT_NAME": "t1"}
 }
 
 func TestDefaults(t *testing.T) {
-	c, err := Parse(env(map[string]string{"TENANT_NAME": "t1", "FEATURES_FILE": features(t, `{"crossTenantCommunication": false}`)}))
+	c, err := Parse(env(base(t)))
 	if err != nil {
 		t.Fatal(err)
 	}

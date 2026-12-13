@@ -112,7 +112,8 @@ class Tenant:
 
     def rolling_update(self):
         b = "messaging"
-        spec = dict(self.specs[b], features={"crossTenantCommunication": True})
+        # Flipping podAntiAffinity changes the pod template, so the Deployment rolls out a new ReplicaSet.
+        spec = dict(self.specs[b], podAntiAffinity={"enabled": not self.specs[b]["podAntiAffinity"]["enabled"]})
         rev0 = revision(self.ns, b)
         rs0 = {o["metadata"]["name"] for o in kj("-n", self.ns, "get", "rs", "-l", instance_sel(b))["items"]}
         apply(self.ns, cr(b, spec))
@@ -128,7 +129,7 @@ class Tenant:
         rs1 = {o["metadata"]["name"] for o in kj("-n", self.ns, "get", "rs", "-l", instance_sel(b))["items"]}
         ev = kj("-n", self.ns, "get", "events")["items"]
         quota_ev = [e["message"][:100] for e in ev if "exceeded quota" in e.get("message", "")]
-        self.chk("rolling update (messaging crossTenantCommunication): new ReplicaSet, rollout done under quota",
+        self.chk("rolling update (messaging podAntiAffinity): new ReplicaSet, rollout done under quota",
                  workload_state(self.ns, b)[0] and rs1 - rs0 and peak_ok and not quota_ev,
                  f"{time.time() - t:.0f}s, peak pods {peak:g}, revision {rev0} -> {revision(self.ns, b)}, quota events {quota_ev}")
         self.quota_check("after rolling update", table_check=False)

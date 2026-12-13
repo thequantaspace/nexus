@@ -18,7 +18,6 @@ spec:
     autoscaling: plan.autoscaling
     podDisruptionBudget: plan.pdb
     podAntiAffinity: plan.pdb
-    features.crossTenantCommunication: features.crossTenantCommunication.enabled
   readiness:
     condition: Deployed
   ingress:

@@ -170,47 +170,11 @@ def test_client_san_is_recorded_when_the_transport_provides_it(telemetry, readin
     assert span.attributes["tls.client.san"] == "auth"
 
 
-@pytest.fixture
-def features_file(tmp_path):
-    path = tmp_path / "features.json"
-    path.write_text('{"crossTenantCommunication": false}\n')
-    return str(path)
-
-
-@pytest.mark.parametrize("raw", ["true", "false"])
-def test_features_file_value_is_parsed(tmp_path, raw):
-    path = tmp_path / "f.json"
-    path.write_text(f'{{"crossTenantCommunication": {raw}}}\n')
-    config = Config.from_env({"TENANT_NAME": "t1", "FEATURES_FILE": str(path)})
-    assert config.cross_tenant_communication is (raw == "true")
-    assert json.dumps(config.__dict__).count(f'"cross_tenant_communication": {raw}') == 1
-
-
-@pytest.mark.parametrize(
-    "content",
-    [
-        None,
-        "{not json",
-        '{"crossTenantCommunication": "true"}',
-        '{"crossTenantCommunication": 1}',
-        "{}",
-        "[]",
-    ],
-)
-def test_bad_features_file_is_an_error(tmp_path, content):
-    path = tmp_path / "f.json"
-    if content is not None:
-        path.write_text(content)
-    with pytest.raises(ConfigError, match="FEATURES_FILE"):
-        Config.from_env({"TENANT_NAME": "t1", "FEATURES_FILE": str(path)})
-
-
-def test_config_defaults(features_file):
-    config = Config.from_env({"TENANT_NAME": "t1", "FEATURES_FILE": features_file})
-    assert config == Config(tenant_name="t1", features_file=features_file)
+def test_config_defaults():
+    config = Config.from_env({"TENANT_NAME": "t1"})
+    assert config == Config(tenant_name="t1")
     assert (config.port, config.admin_port, config.tls_dir) == (8443, 9090, "/etc/nexus/tls")
     assert config.otlp_endpoint == "http://otel-collector:4318"
-    assert Config(tenant_name="t1").features_file == "/etc/nexus/config/features.json"
     assert config.auth_url is None
     json.dumps(config.__dict__)
 
@@ -222,7 +186,7 @@ def test_invalid_tenant_is_an_error(tenant):
         Config.from_env(env)
 
 
-def test_max_length_tenant_and_overrides(features_file):
+def test_max_length_tenant_and_overrides():
     config = Config.from_env(
         {
             "TENANT_NAME": "x" * 56,
@@ -231,7 +195,6 @@ def test_max_length_tenant_and_overrides(features_file):
             "TLS_DIR": "/tls",
             "OTEL_EXPORTER_OTLP_ENDPOINT": "http://c:4318",
             "AUTH_URL": "https://auth:8443",
-            "FEATURES_FILE": features_file,
         }
     )
     assert (config.port, config.admin_port, config.tls_dir) == (1234, 5678, "/tls")
@@ -240,6 +203,6 @@ def test_max_length_tenant_and_overrides(features_file):
 
 @pytest.mark.parametrize("name", ["PORT", "ADMIN_PORT"])
 @pytest.mark.parametrize("value", ["abc", "0", "70000"])
-def test_invalid_ports_are_errors(name, value, features_file):
+def test_invalid_ports_are_errors(name, value):
     with pytest.raises(ConfigError):
-        Config.from_env({"TENANT_NAME": "t1", "FEATURES_FILE": features_file, name: value})
+        Config.from_env({"TENANT_NAME": "t1", name: value})

@@ -6,8 +6,6 @@ autoscaling:
   maxReplicas: 10
   minReplicas: 2
   targetCPUUtilizationPercentage: 70
-features:
-  crossTenantCommunication: false
 podAntiAffinity:
   enabled: true
 podDisruptionBudget:

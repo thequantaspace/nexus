@@ -13,7 +13,6 @@
 # limitations under the License.
 """Environment parsing: the boundary where bad config becomes a startup failure."""
 
-import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -39,21 +38,6 @@ def _port(env: Mapping[str, str], name: str, default: int) -> int:
     return value
 
 
-def _cross_tenant_communication(path: str) -> bool:
-    """Read crossTenantCommunication from the features file the chart's ConfigMap mounts."""
-    try:
-        with open(path, encoding="utf-8") as f:
-            features = json.load(f)
-    except OSError as err:
-        raise ConfigError(f"FEATURES_FILE {path} cannot be read: {err.strerror or err}") from None
-    except ValueError as err:
-        raise ConfigError(f"FEATURES_FILE {path} is not valid JSON: {err}") from None
-    value = features.get("crossTenantCommunication") if isinstance(features, dict) else None
-    if not isinstance(value, bool):
-        raise ConfigError(f"FEATURES_FILE {path}: crossTenantCommunication must be a boolean")
-    return value
-
-
 def _optional(env: Mapping[str, str], name: str) -> str | None:
     return env.get(name) or None
 
@@ -66,8 +50,6 @@ class Config:
     tls_dir: str = "/etc/nexus/tls"
     otlp_endpoint: str = "http://otel-collector:4318"
     auth_url: str | None = None
-    features_file: str = "/etc/nexus/config/features.json"
-    cross_tenant_communication: bool = False
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> Config:
@@ -80,7 +62,6 @@ class Config:
                 f"got {tenant!r}"
             )
         defaults = cls(tenant_name=tenant)
-        features_file = env.get("FEATURES_FILE") or defaults.features_file
         return cls(
             tenant_name=tenant,
             port=_port(env, "PORT", defaults.port),
@@ -88,6 +69,4 @@ class Config:
             tls_dir=env.get("TLS_DIR") or defaults.tls_dir,
             otlp_endpoint=env.get("OTEL_EXPORTER_OTLP_ENDPOINT") or defaults.otlp_endpoint,
             auth_url=_optional(env, "AUTH_URL"),
-            features_file=features_file,
-            cross_tenant_communication=_cross_tenant_communication(features_file),
         )

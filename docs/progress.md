@@ -15,6 +15,8 @@ Status legend: Not started / In progress / In review / Verified / Blocked.
 
 Note: TLM milestones 4 and 5 delivered a stub of every service, its Helm chart and its Helm operator, plus Redis and Postgres and the default blueprints; we now replace each stub with the real service in the order above.
 
+Note: TLM milestone 6 removed the cross-tenant communication feature from the workspace and messaging charts, blueprints, service config and docs (tlm-platform ADR 0001 decision 36). It also added `deploy/tlm/tenant-operator-rbac.yaml`, the ClusterRole that lets the TLM tenant operator manage the eight Nexus kinds, which `hack/install-operators.sh` applies.
+
 ## Open questions
 
 Design gaps are settled in tlm-platform docs/adr/0001-design-clarifications.md.

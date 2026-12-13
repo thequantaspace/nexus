@@ -13,7 +13,7 @@ rules:
     resources: ["events"]
     verbs: ["create", "patch"]
   - apiGroups: [""]
-    resources: ["configmaps", "secrets", "services"]
+    resources: ["secrets", "services"]
     verbs: ["create", "delete", "get", "list", "patch", "update", "watch"]
   - apiGroups: ["nexus.quantaspace.com"]
     resources: ["workspaceservices", "workspaceservices/status", "workspaceservices/finalizers"]

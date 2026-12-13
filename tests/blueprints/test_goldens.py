@@ -58,8 +58,11 @@ def test_video_is_only_resolved_where_enabled():
     assert {split(n)[1] for n in GOLDENS if split(n)[0] == "video-calls"} == {"subscription-video", "subscription-video100"}
     assert GOLDENS["video-calls-subscription-video"]["maxParticipants"] == 50
     assert GOLDENS["video-calls-subscription-video100"]["maxParticipants"] == 100
-    assert GOLDENS["workspace-subscription-cross"]["features"] == {"crossTenantCommunication": True}
-    assert GOLDENS["workspace-free"]["features"] == {"crossTenantCommunication": False}
+
+
+def test_no_golden_carries_features():
+    # Decision 36: TLM defines no platform features, so no chart receives a features block.
+    assert [n for n, spec in GOLDENS.items() if "features" in spec] == []
 
 
 @pytest.mark.parametrize("name", sorted(GOLDENS))
@@ -96,8 +99,8 @@ def seeded(name, how):
 
 
 # Every service chart that has a pdb mapping fails each seeded bad mapping, on all three checks.
-SERVICE_CASES = [(n, h) for n in ("auth-subscription-cross", "workspace-subscription-cross", "messaging-subscription-cross",
-                                  "realtime-gateway-subscription-cross", "notification-subscription-cross",
+SERVICE_CASES = [(n, h) for n in ("auth-subscription", "workspace-subscription", "messaging-subscription",
+                                  "realtime-gateway-subscription", "notification-subscription",
                                   "video-calls-subscription-video")
                  for h in ("misspelled key", "string for an integer", "extra key in plan.pdb")]
 

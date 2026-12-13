@@ -15,11 +15,11 @@ Manages channels, membership and permissions for the tenant's workspace.
 
 - On startup, creates a default `#general` channel and adds the workspace admin to it.
 - Validates tokens against the auth service.
-- Reads its feature values from the Helm values set by the blueprint's valueMapping. If `crossTenantCommunication` is true, it allows shared channels with members from other tenants, keyed by tenant name.
+- Channels and members belong to one tenant. There are no shared channels across tenants (decision 36).
 
 ## Config
 
-Env vars: `TENANT_NAME` and `AUTH_URL`. Feature values come from the chart's values, which the chart renders into a ConfigMap.
+Env vars: `TENANT_NAME` and `AUTH_URL`. The service reads no feature values: the chart renders no ConfigMap and no `FEATURES_FILE`.
 
 ## Scaling
 
@@ -27,9 +27,9 @@ The plan's default replicas, plus an HPA on subscription.
 
 ## Helm chart and operator
 
-- Chart at `/charts/workspace`. Its `values.yaml` defaults are the image, `replicaCount: 1`, autoscaling off, `authUrl`, and `features.crossTenantCommunication: false`.
+- Chart at `/charts/workspace`. Its `values.yaml` defaults are the image, `replicaCount: 1`, autoscaling off, and `authUrl`.
 - Its Helm operator lives at `/operators/helm/workspace` and watches the `WorkspaceService` kind in `nexus.quantaspace.com/v1alpha1`.
-- The tenant operator creates its CR after auth is ready, and sets the plan and feature values.
+- The tenant operator creates its CR after auth is ready, and sets the plan values.
 
 ## Default ServiceBlueprint
 
@@ -52,7 +52,6 @@ spec:
     autoscaling: plan.autoscaling
     podDisruptionBudget: plan.pdb
     podAntiAffinity: plan.pdb
-    features.crossTenantCommunication: features.crossTenantCommunication.enabled
   readiness:
     condition: Deployed
   ingress:

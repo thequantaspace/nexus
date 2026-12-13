@@ -5,11 +5,10 @@ free:
   name: t1
   plan: free
   features: {}
-subscription-cross:
+subscription:
   name: t1
   plan: subscription
-  features:
-    crossTenantCommunication: {enabled: true}
+  features: {}
 subscription-video:
   name: t1
   plan: subscription

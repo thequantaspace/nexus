@@ -20,8 +20,6 @@ spec:
     metadata:
       labels:
         {{- include "nexus.labels" . | nindent 8 }}
-      annotations:
-        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
     spec:
       serviceAccountName: {{ include "nexus.blueprint" . }}
       automountServiceAccountToken: false
@@ -90,14 +88,8 @@ spec:
             - name: tls
               mountPath: /etc/nexus/tls
               readOnly: true
-            - name: config
-              mountPath: /etc/nexus/config
-              readOnly: true
       volumes:
         - name: tls
           secret:
             secretName: {{ include "nexus.blueprint" . }}-tls
             defaultMode: 0440
-        - name: config
-          configMap:
-            name: {{ include "nexus.blueprint" . }}-config

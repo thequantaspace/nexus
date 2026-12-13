@@ -15,9 +15,6 @@ autoscaling:
 authUrl: https://auth:8443
 realtimeUrl: https://realtime-gateway:8443
 notifyUrl: https://notification:8443
-features:
-  crossTenantCommunication: false
-
 podDisruptionBudget:
   enabled: false
   minAvailable: 1

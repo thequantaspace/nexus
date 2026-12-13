@@ -22,14 +22,14 @@ import yaml
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 VALUES = pathlib.Path(__file__).parent / "values"
 
-# chart -> blueprint, language, has HPA, has PDB, has ConfigMap
+# chart -> blueprint, language, has HPA, has PDB
 CHARTS = {
-    "auth": dict(bp="auth", lang="go", hpa=True, pdb=True, cm=False),
-    "workspace": dict(bp="workspace", lang="py", hpa=True, pdb=True, cm=True),
-    "messaging": dict(bp="messaging", lang="go", hpa=True, pdb=True, cm=True),
-    "realtime-gateway": dict(bp="realtime-gateway", lang="rust", hpa=True, pdb=True, cm=False),
-    "notification": dict(bp="notification", lang="py", hpa=False, pdb=True, cm=False),
-    "video": dict(bp="video-calls", lang="rust", hpa=True, pdb=True, cm=False),
+    "auth": dict(bp="auth", lang="go", hpa=True, pdb=True),
+    "workspace": dict(bp="workspace", lang="py", hpa=True, pdb=True),
+    "messaging": dict(bp="messaging", lang="go", hpa=True, pdb=True),
+    "realtime-gateway": dict(bp="realtime-gateway", lang="rust", hpa=True, pdb=True),
+    "notification": dict(bp="notification", lang="py", hpa=False, pdb=True),
+    "video": dict(bp="video-calls", lang="rust", hpa=True, pdb=True),
 }
 ENV = {
     "auth": {"JWT_SECRET"},
@@ -236,23 +236,15 @@ def test_pod_anti_affinity_schema_is_closed(chart):
 
 
 @pytest.mark.parametrize("chart", ["workspace", "messaging"])
-def test_features_configmap_and_checksum(chart):
+def test_no_features_contract(chart):
+    # Decision 36: the features file is gone, so the chart renders no ConfigMap and the schema rejects `features`.
     objs, _ = render(chart, "free.yaml")
-    assert yaml.safe_load(objs["ConfigMap"]["data"]["features.json"]) == {"crossTenantCommunication": False}
-    assert objs["ConfigMap"]["metadata"]["name"] == f"{chart}-config"
-    mounts = {m["name"]: m["mountPath"] for m in objs["Deployment"]["spec"]["template"]["spec"]["containers"][0]["volumeMounts"]}
-    assert mounts["config"] == "/etc/nexus/config"
-
-    def checksum(flag):
-        r = helm(chart, "free.yaml", sets=[f"features.crossTenantCommunication={flag}"])
-        assert r.returncode == 0, r.stderr
-        dep = next(d for d in yaml.safe_load_all(r.stdout) if d and d["kind"] == "Deployment")
-        cm = next(d for d in yaml.safe_load_all(r.stdout) if d and d["kind"] == "ConfigMap")
-        return dep["spec"]["template"]["metadata"]["annotations"]["checksum/config"], cm["data"]["features.json"]
-
-    off, on = checksum("false"), checksum("true")
-    assert off[0] != on[0]
-    assert yaml.safe_load(on[1]) == {"crossTenantCommunication": True}
+    assert "ConfigMap" not in objs
+    pod = objs["Deployment"]["spec"]["template"]["spec"]
+    assert "config" not in {v["name"] for v in pod["volumes"]}
+    assert "FEATURES_FILE" not in {e["name"] for e in pod["containers"][0].get("env", [])}
+    r = helm(chart, "free.yaml", sets=["features.enabled=true"], check=False)
+    assert r.returncode != 0
 
 
 def test_free_plan_totals_fit_quota():

@@ -23,7 +23,6 @@ Users don't install this chart by hand. The Helm operator from M5 installs it fr
 | `autoscaling.maxReplicas` | `10` | HPA maximum. |
 | `autoscaling.targetCPUUtilizationPercentage` | `70` | HPA CPU target. |
 | `authUrl` | `https://auth:8443` | Base URL of the auth service. |
-| `features.crossTenantCommunication` | `false` | Written to the `features.json` ConfigMap that the pod reads at startup. |
 | `image.repository` | `nexus-workspace` | Image repository. |
 | `image.tag` | `""` | Image tag. Empty uses the chart `appVersion`. |
 | `image.pullPolicy` | `IfNotPresent` | Image pull policy. |
@@ -33,3 +32,7 @@ Users don't install this chart by hand. The Helm operator from M5 installs it fr
 | `podAntiAffinity.enabled` | `false` | Adds preferred pod anti-affinity by hostname (decision 32). |
 | `resources.requests` | `cpu: 10m, memory: 64Mi` | Sized from measured stub use (decision 30). |
 | `resources.limits` | `cpu: 150m, memory: 160Mi` | Sized from measured stub use (decision 30). |
+
+## No features file
+
+The chart takes no `features` values and renders no ConfigMap. Until milestone 6 it wrote a `features.json` ConfigMap, mounted at `/etc/nexus/config` and read through `FEATURES_FILE`, whose only key was the cross-tenant communication flag. Decision 36 takes that feature out of scope, so we removed the whole contract instead of keeping an empty file: the service no longer reads `FEATURES_FILE`, and the strict schema rejects a `features` key. If a later design brings per-tenant feature settings back, it defines a new contract.

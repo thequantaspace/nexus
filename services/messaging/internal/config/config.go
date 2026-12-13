@@ -16,12 +16,8 @@
 package config
 
 import (
-	"encoding/json"
-	"errors"
 	"fmt"
-	"io/fs"
 	"net/url"
-	"os"
 	"regexp"
 )
 
@@ -40,9 +36,6 @@ type Config struct {
 	AuthURL      string
 	RealtimeURL  string
 	NotifyURL    string
-	FeaturesFile string
-	// CrossTenantCommunication is read from the features file at startup.
-	CrossTenantCommunication bool
 }
 
 // Parse builds a Config from a lookup function such as os.LookupEnv.
@@ -60,7 +53,6 @@ func Parse(lookup func(string) (string, bool)) (Config, error) {
 		AuthURL:      get("AUTH_URL", ""),
 		RealtimeURL:  get("REALTIME_URL", ""),
 		NotifyURL:    get("NOTIFY_URL", ""),
-		FeaturesFile: get("FEATURES_FILE", "/etc/nexus/config/features.json"),
 	}
 	if len(c.Tenant) == 0 || len(c.Tenant) > 56 || !dnsLabel.MatchString(c.Tenant) {
 		return Config{}, fmt.Errorf("TENANT_NAME must be a DNS label of at most 56 characters, got %q", c.Tenant)
@@ -83,32 +75,7 @@ func Parse(lookup func(string) (string, bool)) (Config, error) {
 			return Config{}, err
 		}
 	}
-	if c.CrossTenantCommunication, err = readFeatures(c.FeaturesFile); err != nil {
-		return Config{}, err
-	}
 	return c, nil
-}
-
-// readFeatures parses the features file the chart's ConfigMap mounts:
-// {"crossTenantCommunication": true|false}. A missing file, bad JSON or a non-bool is an error.
-func readFeatures(path string) (bool, error) {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return false, fmt.Errorf("FEATURES_FILE %s does not exist", path)
-		}
-		return false, fmt.Errorf("read FEATURES_FILE: %w", err)
-	}
-	var f struct {
-		CrossTenantCommunication *bool `json:"crossTenantCommunication"`
-	}
-	if err := json.Unmarshal(raw, &f); err != nil {
-		return false, fmt.Errorf("FEATURES_FILE %s is not valid: crossTenantCommunication must be a boolean: %w", path, err)
-	}
-	if f.CrossTenantCommunication == nil {
-		return false, fmt.Errorf("FEATURES_FILE %s is missing crossTenantCommunication", path)
-	}
-	return *f.CrossTenantCommunication, nil
 }
 
 func port(s, name string) (int, error) {
@@ -132,7 +99,6 @@ func (c Config) LogFields() map[string]any {
 	return map[string]any{
 		"service": Service, "tenant": c.Tenant, "port": c.Port, "admin_port": c.AdminPort,
 		"tls_dir": c.TLSDir, "otlp_endpoint": c.OTLPEndpoint, "auth_url": c.AuthURL, "realtime_url": c.RealtimeURL,
-		"notify_url": c.NotifyURL, "features_file": c.FeaturesFile,
-		"cross_tenant_communication": c.CrossTenantCommunication,
+		"notify_url": c.NotifyURL,
 	}
 }
