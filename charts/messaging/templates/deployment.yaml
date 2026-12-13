@@ -1,0 +1,101 @@
+{{- /*
+Copyright 2026 The Nexus Authors
+SPDX-License-Identifier: Apache-2.0
+*/ -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "nexus.blueprint" . }}
+  labels:
+    {{- include "nexus.labels" . | nindent 4 }}
+spec:
+  {{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicaCount }}
+  {{- end }}
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      {{- include "nexus.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "nexus.labels" . | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+    spec:
+      serviceAccountName: {{ include "nexus.blueprint" . }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    {{- include "nexus.selectorLabels" . | nindent 20 }}
+      containers:
+        - name: {{ include "nexus.blueprint" . }}
+          image: {{ include "nexus.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: https
+              containerPort: 8443
+            - name: metrics
+              containerPort: 9090
+          env:
+            - name: TENANT_NAME
+              value: {{ include "nexus.tenant" . | quote }}
+            - name: PORT
+              value: "8443"
+            - name: ADMIN_PORT
+              value: "9090"
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ .Values.otel.endpoint | quote }}
+            - name: AUTH_URL
+              value: {{ .Values.authUrl | quote }}
+            - name: REALTIME_URL
+              value: {{ .Values.realtimeUrl | quote }}
+            - name: NOTIFY_URL
+              value: {{ .Values.notifyUrl | quote }}
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: metrics
+            periodSeconds: 5
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: tls
+              mountPath: /etc/nexus/tls
+              readOnly: true
+            - name: config
+              mountPath: /etc/nexus/config
+              readOnly: true
+      volumes:
+        - name: tls
+          secret:
+            secretName: {{ include "nexus.blueprint" . }}-tls
+            defaultMode: 0440
+        - name: config
+          configMap:
+            name: {{ include "nexus.blueprint" . }}-config

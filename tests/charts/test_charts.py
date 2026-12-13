@@ -1,0 +1,263 @@
+# Copyright 2026 The Nexus Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+"""Render tests: one set of assertions run against all six charts (no library chart, so this holds them aligned)."""
+import copy
+import pathlib
+import subprocess
+
+import pytest
+import yaml
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+VALUES = pathlib.Path(__file__).parent / "values"
+
+# chart -> blueprint, language, has HPA, has PDB, has ConfigMap
+CHARTS = {
+    "auth": dict(bp="auth", lang="go", hpa=True, pdb=True, cm=False),
+    "workspace": dict(bp="workspace", lang="py", hpa=True, pdb=False, cm=True),
+    "messaging": dict(bp="messaging", lang="go", hpa=True, pdb=False, cm=True),
+    "realtime-gateway": dict(bp="realtime-gateway", lang="rust", hpa=True, pdb=False, cm=False),
+    "notification": dict(bp="notification", lang="py", hpa=False, pdb=False, cm=False),
+    "video": dict(bp="video-calls", lang="rust", hpa=True, pdb=False, cm=False),
+}
+ENV = {
+    "auth": {"JWT_SECRET"},
+    "workspace": {"AUTH_URL"},
+    "messaging": {"AUTH_URL", "REALTIME_URL", "NOTIFY_URL"},
+    "realtime-gateway": {"AUTH_URL"},
+    "notification": {"SMTP_HOST", "SMTP_PORT"},
+    "video": {"AUTH_URL", "MAX_PARTICIPANTS"},
+}
+COMMON_ENV = {"TENANT_NAME", "PORT", "ADMIN_PORT", "OTEL_EXPORTER_OTLP_ENDPOINT"}
+
+
+def helm(chart, values=None, sets=(), namespace="tenant-t1", name=None, check=True):
+    """Renders a chart and returns (returncode, stdout, stderr). Only keys the chart declares are passed."""
+    declared = yaml.safe_load((ROOT / "charts" / chart / "values.yaml").read_text())
+    cmd = ["helm", "template", name or CHARTS[chart]["bp"], str(ROOT / "charts" / chart), "-n", namespace]
+    if values:
+        data = yaml.safe_load((VALUES / values).read_text())
+        data = {k: v for k, v in data.items() if k in declared or k == "tenantName"}
+        tmp = VALUES / f".{chart}-{values}"
+        tmp.write_text(yaml.safe_dump(data))
+        cmd += ["-f", str(tmp)]
+    for s in sets:
+        cmd += ["--set", s]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True)
+    finally:
+        if values:
+            tmp.unlink(missing_ok=True)
+    return r
+
+
+def render(chart, values):
+    r = helm(chart, values)
+    assert r.returncode == 0, r.stderr
+    docs = [d for d in yaml.safe_load_all(r.stdout) if d]
+    return {d["kind"]: d for d in docs}, docs
+
+
+@pytest.fixture(params=sorted(CHARTS))
+def chart(request):
+    return request.param
+
+
+def test_identity_and_names(chart):
+    bp = CHARTS[chart]["bp"]
+    objs, docs = render(chart, "free.yaml")
+    pod = objs["Deployment"]["spec"]["template"]["spec"]
+    assert objs["Deployment"]["metadata"]["name"] == bp
+    assert objs["Service"]["metadata"]["name"] == bp
+    assert pod["serviceAccountName"] == bp
+    assert pod["automountServiceAccountToken"] is False
+    kinds = {d["kind"] for d in docs}
+    assert not kinds & {"ServiceAccount", "Role", "RoleBinding", "Secret"}
+    assert not any(d["metadata"]["name"] == "otel-collector" for d in docs)
+    tls = next(v for v in pod["volumes"] if v["name"] == "tls")
+    assert tls["secret"]["secretName"] == f"{bp}-tls"
+    mount = next(m for m in pod["containers"][0]["volumeMounts"] if m["name"] == "tls")
+    assert mount["mountPath"] == "/etc/nexus/tls" and mount["readOnly"] is True
+
+
+def test_pod_security_and_resources(chart):
+    objs, _ = render(chart, "free.yaml")
+    pod = objs["Deployment"]["spec"]["template"]["spec"]
+    sc = pod["securityContext"]
+    assert sc["runAsNonRoot"] is True
+    assert sc["runAsUser"] == 65532 and sc["runAsGroup"] == 65532 and sc["fsGroup"] == 65532
+    assert sc["seccompProfile"] == {"type": "RuntimeDefault"}
+    c = pod["containers"][0]
+    assert c["securityContext"]["allowPrivilegeEscalation"] is False
+    assert c["securityContext"]["readOnlyRootFilesystem"] is True
+    assert c["securityContext"]["capabilities"] == {"drop": ["ALL"]}
+    cpu = lambda s: int(s[:-1]) if s.endswith("m") else int(float(s) * 1000)
+    mem = lambda s: int(s[:-2])
+    assert cpu(c["resources"]["limits"]["cpu"]) <= 500 and mem(c["resources"]["limits"]["memory"]) <= 512
+    assert cpu(c["resources"]["requests"]["cpu"]) <= cpu(c["resources"]["limits"]["cpu"])
+    assert pod["terminationGracePeriodSeconds"] == 30
+    assert "podAntiAffinity" in pod["affinity"]
+
+
+def test_probes_on_metrics_port(chart):
+    objs, _ = render(chart, "free.yaml")
+    c = objs["Deployment"]["spec"]["template"]["spec"]["containers"][0]
+    assert c["livenessProbe"]["httpGet"] == {"path": "/healthz", "port": "metrics"}
+    assert c["readinessProbe"]["httpGet"] == {"path": "/readyz", "port": "metrics"}
+    assert {p["name"]: p["containerPort"] for p in c["ports"]} == {"https": 8443, "metrics": 9090}
+
+
+def test_service_ports_and_selector_labels(chart):
+    bp = CHARTS[chart]["bp"]
+    objs, _ = render(chart, "free.yaml")
+    svc = objs["Service"]
+    assert {p["name"]: p["port"] for p in svc["spec"]["ports"]} == {"https": 8443, "metrics": 9090}
+    sel = {"app.kubernetes.io/name": bp, "app.kubernetes.io/instance": bp}
+    assert svc["spec"]["selector"] == sel
+    assert objs["Deployment"]["spec"]["selector"]["matchLabels"] == sel
+    assert sel.items() <= svc["metadata"]["labels"].items()
+
+
+def test_tenant_label_everywhere(chart):
+    for values in ("free.yaml", "subscription.yaml"):
+        _, docs = render(chart, values)
+        for d in docs:
+            assert d["metadata"]["labels"]["tlm.quantaspace.com/tenant"] == "t1", d["kind"]
+            if d["kind"] == "Deployment":
+                assert d["spec"]["template"]["metadata"]["labels"]["tlm.quantaspace.com/tenant"] == "t1"
+
+
+def test_free_plan_shape(chart):
+    objs, _ = render(chart, "free.yaml")
+    assert objs["Deployment"]["spec"]["replicas"] == 1
+    assert "HorizontalPodAutoscaler" not in objs
+    assert "PodDisruptionBudget" not in objs
+
+
+def test_subscription_plan_shape(chart):
+    spec = CHARTS[chart]
+    objs, _ = render(chart, "subscription.yaml")
+    if spec["hpa"]:
+        assert "replicas" not in objs["Deployment"]["spec"]
+        hpa = objs["HorizontalPodAutoscaler"]
+        assert hpa["apiVersion"] == "autoscaling/v2"
+        assert hpa["spec"]["scaleTargetRef"]["name"] == spec["bp"]
+        assert hpa["spec"]["minReplicas"] == 2 and hpa["spec"]["maxReplicas"] == 10
+    else:
+        assert objs["Deployment"]["spec"]["replicas"] == 2
+        assert "HorizontalPodAutoscaler" not in objs
+    assert ("PodDisruptionBudget" in objs) == spec["pdb"]
+
+
+def test_servicemonitor_targets_metrics_port(chart):
+    objs, _ = render(chart, "free.yaml")
+    sm = objs["ServiceMonitor"]
+    assert [e["port"] for e in sm["spec"]["endpoints"]] == ["metrics"]
+    assert sm["spec"]["selector"]["matchLabels"] == objs["Service"]["spec"]["selector"]
+
+
+def test_env_matches_contract(chart):
+    objs, _ = render(chart, "free.yaml")
+    env = {e["name"]: e for e in objs["Deployment"]["spec"]["template"]["spec"]["containers"][0]["env"]}
+    assert set(env) == COMMON_ENV | ENV[chart]
+    assert env["TENANT_NAME"]["value"] == "t1"
+    assert env["PORT"]["value"] == "8443" and env["ADMIN_PORT"]["value"] == "9090"
+    assert env["OTEL_EXPORTER_OTLP_ENDPOINT"]["value"] == "http://otel-collector:4318"
+    if chart == "auth":
+        ref = env["JWT_SECRET"]["valueFrom"]["secretKeyRef"]
+        assert ref == {"name": "auth-jwt", "key": "JWT_SECRET", "optional": True}
+        assert "value" not in env["JWT_SECRET"]
+    if chart == "video":
+        assert env["MAX_PARTICIPANTS"]["value"] == "50"
+    if chart == "notification":
+        assert env["SMTP_PORT"]["value"] == "1025"
+
+
+def test_python_charts_get_tmp(chart):
+    objs, _ = render(chart, "free.yaml")
+    pod = objs["Deployment"]["spec"]["template"]["spec"]
+    tmp = [v for v in pod["volumes"] if v["name"] == "tmp"]
+    assert bool(tmp) == (CHARTS[chart]["lang"] == "py")
+
+
+def test_pdb_only_on_auth_when_enabled():
+    objs, _ = render("auth", "subscription.yaml")
+    assert objs["PodDisruptionBudget"]["spec"]["minAvailable"] == 1
+
+
+@pytest.mark.parametrize("chart", ["workspace", "messaging"])
+def test_features_configmap_and_checksum(chart):
+    objs, _ = render(chart, "free.yaml")
+    assert yaml.safe_load(objs["ConfigMap"]["data"]["features.json"]) == {"crossTenantCommunication": False}
+    assert objs["ConfigMap"]["metadata"]["name"] == f"{chart}-config"
+    mounts = {m["name"]: m["mountPath"] for m in objs["Deployment"]["spec"]["template"]["spec"]["containers"][0]["volumeMounts"]}
+    assert mounts["config"] == "/etc/nexus/config"
+
+    def checksum(flag):
+        r = helm(chart, "free.yaml", sets=[f"features.crossTenantCommunication={flag}"])
+        assert r.returncode == 0, r.stderr
+        dep = next(d for d in yaml.safe_load_all(r.stdout) if d and d["kind"] == "Deployment")
+        cm = next(d for d in yaml.safe_load_all(r.stdout) if d and d["kind"] == "ConfigMap")
+        return dep["spec"]["template"]["metadata"]["annotations"]["checksum/config"], cm["data"]["features.json"]
+
+    off, on = checksum("false"), checksum("true")
+    assert off[0] != on[0]
+    assert yaml.safe_load(on[1]) == {"crossTenantCommunication": True}
+
+
+def test_free_plan_totals_fit_quota():
+    cpu_req = mem_req = cpu_lim = mem_lim = 0
+    for chart in CHARTS:
+        objs, _ = render(chart, "free.yaml")
+        r = objs["Deployment"]["spec"]["template"]["spec"]["containers"][0]["resources"]
+        cpu_req += int(r["requests"]["cpu"][:-1]); mem_req += int(r["requests"]["memory"][:-2])
+        cpu_lim += int(r["limits"]["cpu"][:-1]); mem_lim += int(r["limits"]["memory"][:-2])
+    assert (cpu_req, mem_req, cpu_lim, mem_lim) == (150, 320, 1500, 1024)
+    assert cpu_req <= 1000 and mem_req <= 1536 and cpu_lim <= 2000 and mem_lim <= 3072
+
+
+def test_video_values_are_documented_defaults():
+    docs = {c: yaml.safe_load((ROOT / "charts" / c / "values.yaml").read_text()) for c in CHARTS}
+    assert docs["video"]["maxParticipants"] == 50
+    assert docs["auth"]["jwtSecret"] == {"name": "auth-jwt", "key": "JWT_SECRET"}
+    assert docs["notification"]["smtp"] == {"host": "mailpit.platform-mail.svc.cluster.local", "port": 1025}
+    assert docs["realtime-gateway"]["websocket"]["timeouts"] == {"request": "0s", "backendRequest": "0s"}
+    for c, v in docs.items():
+        assert v["tenantName"] == "" and v["replicaCount"] == 1
+        assert v["image"] == {"repository": f"nexus-{c}", "tag": "", "pullPolicy": "IfNotPresent"}
+        assert v["otel"] == {"endpoint": "http://otel-collector:4318"}
+        if CHARTS[c]["hpa"]:
+            assert v["autoscaling"]["enabled"] is False
+
+
+def test_no_secret_material_in_charts():
+    for path in (ROOT / "charts").rglob("*"):
+        if path.is_file() and "BEGIN" in path.read_text():
+            pytest.fail(f"{path} contains key material")
+
+
+def test_failures(chart):
+    bp = CHARTS[chart]["bp"]
+    assert helm(chart, sets=[]).returncode != 0, "missing tenantName must fail"
+    r = helm(chart, "free.yaml", namespace="tenant-other")
+    assert r.returncode != 0 and "tenant-t1" in r.stderr
+    r = helm(chart, "free.yaml", sets=["bogusKey=1"])
+    assert r.returncode != 0, "unknown top-level key must fail"
+    assert helm(chart, "free.yaml", sets=["tenantName=Bad_Name"], name=bp).returncode != 0
+    assert helm(chart, "free.yaml", sets=["replicaCount=0"]).returncode != 0
+
+
+def test_video_rejects_small_participant_cap():
+    assert helm("video", "free.yaml", sets=["maxParticipants=1"]).returncode != 0
+    assert helm("video", "free.yaml", sets=["maxParticipants=2"]).returncode == 0

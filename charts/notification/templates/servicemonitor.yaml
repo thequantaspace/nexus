@@ -1,0 +1,33 @@
+{{- /*
+Copyright 2026 The Nexus Authors
+SPDX-License-Identifier: Apache-2.0
+
+We scrape the plain metrics port (9090). The platform Prometheus selects every
+ServiceMonitor in every namespace, so we add no selector label. We leave
+honorLabels unset and add no relabelings: the app sets the tenant label itself.
+*/ -}}
+{{- $blueprint := "notification" -}}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ $blueprint }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: {{ $blueprint }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/part-of: nexus
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+    app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
+    helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | quote }}
+    tlm.quantaspace.com/tenant: {{ required "tenantName is required" .Values.tenantName | quote }}
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ $blueprint }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  endpoints:
+    - port: metrics
+      path: /metrics
+      scheme: http
+      interval: 30s
+      scrapeTimeout: 10s

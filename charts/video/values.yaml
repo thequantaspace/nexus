@@ -1,0 +1,33 @@
+# Copyright 2026 The Nexus Authors
+# SPDX-License-Identifier: Apache-2.0
+# Defaults for the video chart. The blueprint name (video-calls) is fixed in the templates, because the
+# ServiceAccount, the TLS Secret and the certificate SANs come from the ExtendedNamespace.
+
+# Required. The blueprint's valueMapping sets it. The release must live in the namespace tenant-<tenantName>.
+tenantName: ""
+
+replicaCount: 1
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 70
+authUrl: https://auth:8443
+maxParticipants: 50
+
+image:
+  repository: nexus-video
+  tag: ""   # empty uses .Chart.AppVersion
+  pullPolicy: IfNotPresent
+
+otel:
+  endpoint: http://otel-collector:4318
+
+# These fit the free plan's LimitRange (25m/32Mi request, 250m/128Mi limit, 500m/512Mi max).
+resources:
+  requests:
+    cpu: 25m
+    memory: 32Mi
+  limits:
+    cpu: 250m
+    memory: 128Mi

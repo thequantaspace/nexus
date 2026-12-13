@@ -13,7 +13,7 @@ Status legend: Not started / In progress / In review / Verified / Blocked.
 | 5 | notification | Not started | Senior Software Engineer | Python service, no storage, chart, Helm operator, blueprint. |
 | 6 | video | Not started | Senior Software Engineer | Rust service, Redis, chart, Helm operator, blueprint; the blueprint and feature key are `video-calls`. |
 
-Note: milestones 4 and 5 of tlm-platform deliver stubs of all six services here first (stub services, charts, Helm operators and default blueprints); we replace each stub with the real service in the order above.
+Note: TLM milestone 4 delivered a stub of every service here: mTLS on 8443, health and metrics on 9090, a Helm chart and a tenant-filtered Grafana dashboard. TLM milestone 5 adds the Helm operators and blueprints; we then replace each stub with the real service in the order above.
 
 ## Open questions
 
