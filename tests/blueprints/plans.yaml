@@ -1,0 +1,17 @@
+# Copyright 2026 The Nexus Authors
+# SPDX-License-Identifier: Apache-2.0
+# ADR 0001 decision 6, as the tenant operator's plan ConfigMap will hold it. The keys of autoscaling
+# and pdb are the chart keys, and the tests pin them: a new key in plan.pdb would fail the charts'
+# closed podAntiAffinity schema.
+free:
+  replicas: 1
+  autoscaling: {enabled: false}
+  pdb: {enabled: false}
+  postgresInstances: 1
+  redisReplicas: 1
+subscription:
+  replicas: 2
+  autoscaling: {enabled: true, minReplicas: 2, maxReplicas: 10, targetCPUUtilizationPercentage: 70}
+  pdb: {enabled: true}
+  postgresInstances: 3
+  redisReplicas: 3

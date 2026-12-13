@@ -18,6 +18,12 @@ notifyUrl: https://notification:8443
 features:
   crossTenantCommunication: false
 
+podDisruptionBudget:
+  enabled: false
+  minAvailable: 1
+# Preferred spread by hostname (decision 32). Off on the free plan, where a tenant has one replica.
+podAntiAffinity:
+  enabled: false
 image:
   repository: nexus-messaging
   tag: ""   # empty uses .Chart.AppVersion
@@ -26,11 +32,11 @@ image:
 otel:
   endpoint: http://otel-collector:4318
 
-# These fit the free plan's LimitRange (25m/32Mi request, 250m/128Mi limit, 500m/512Mi max).
+# Decision 30: sized from measured stub use. They fit the free plan's LimitRange.
 resources:
   requests:
-    cpu: 25m
-    memory: 32Mi
+    cpu: 10m
+    memory: 16Mi
   limits:
-    cpu: 250m
-    memory: 128Mi
+    cpu: 100m
+    memory: 64Mi

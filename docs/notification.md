@@ -50,9 +50,13 @@ spec:
   valueMapping:
     tenantName: tenant.name
     replicaCount: plan.replicas
+    podDisruptionBudget: plan.pdb
+    podAntiAffinity: plan.pdb
   readiness:
     condition: Deployed
 ```
+
+We give notification no route: all of its endpoints are internal and stay reachable only inside the tenant namespace, over mutual TLS (decision 33). We map `podDisruptionBudget` and `podAntiAffinity` from `plan.pdb` (decision 32), and we leave out `autoscaling` because this chart has no HPA.
 
 The invite needs this service. If a Tenant disables `notification`, no invite is sent, and the setup link is written to the Tenant's events for an operator to deliver by hand.
 

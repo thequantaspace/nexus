@@ -1,0 +1,10 @@
+# Copyright 2026 The Nexus Authors
+# SPDX-License-Identifier: Apache-2.0
+# A free-plan WorkspaceService. Apply it in the namespace tenant-t1.
+apiVersion: nexus.quantaspace.com/v1alpha1
+kind: WorkspaceService
+metadata:
+  name: workspace
+spec:
+  tenantName: t1
+  replicaCount: 1

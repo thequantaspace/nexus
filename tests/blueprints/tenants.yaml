@@ -1,0 +1,22 @@
+# Copyright 2026 The Nexus Authors
+# SPDX-License-Identifier: Apache-2.0
+# Tenant fixtures for the golden specs. Each is the input the tenant operator reads from a Tenant.
+free:
+  name: t1
+  plan: free
+  features: {}
+subscription-cross:
+  name: t1
+  plan: subscription
+  features:
+    crossTenantCommunication: {enabled: true}
+subscription-video:
+  name: t1
+  plan: subscription
+  features:
+    video-calls: {enabled: true}
+subscription-video100:
+  name: t1
+  plan: subscription
+  features:
+    video-calls: {enabled: true, parameters: {maxParticipants: 100}}

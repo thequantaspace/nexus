@@ -29,6 +29,7 @@ spec:
         fsGroup: 65532
         seccompProfile:
           type: RuntimeDefault
+      {{- if .Values.podAntiAffinity.enabled }}
       affinity:
         podAntiAffinity:
           preferredDuringSchedulingIgnoredDuringExecution:
@@ -38,6 +39,7 @@ spec:
                 labelSelector:
                   matchLabels:
                     {{- include "nexus.selectorLabels" . | nindent 20 }}
+      {{- end }}
       containers:
         - name: {{ include "nexus.blueprint" . }}
           image: {{ include "nexus.image" . | quote }}

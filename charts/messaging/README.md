@@ -30,5 +30,8 @@ Users don't install this chart by hand. The Helm operator from M5 installs it fr
 | `image.tag` | `""` | Image tag. Empty uses the chart `appVersion`. |
 | `image.pullPolicy` | `IfNotPresent` | Image pull policy. |
 | `otel.endpoint` | `http://otel-collector:4318` | OTLP/HTTP endpoint for traces. |
-| `resources.requests` | `cpu: 25m, memory: 32Mi` | Fits the free plan's LimitRange. |
-| `resources.limits` | `cpu: 250m, memory: 128Mi` | Fits the free plan's LimitRange. |
+| `podDisruptionBudget.enabled` | `false` | Renders a PodDisruptionBudget. |
+| `podDisruptionBudget.minAvailable` | `1` | PDB minimum available. |
+| `podAntiAffinity.enabled` | `false` | Adds preferred pod anti-affinity by hostname (decision 32). |
+| `resources.requests` | `cpu: 10m, memory: 16Mi` | Sized from measured stub use (decision 30). |
+| `resources.limits` | `cpu: 100m, memory: 64Mi` | Sized from measured stub use (decision 30). |

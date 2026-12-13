@@ -1,0 +1,42 @@
+# Copyright 2026 The Nexus Authors
+# SPDX-License-Identifier: Apache-2.0
+# Defaults for the redis chart. The blueprint name (redis) is fixed in the templates, because the
+# ServiceAccount and the redis-tls Secret come from the ExtendedNamespace.
+
+# Required. The blueprint's valueMapping sets it. The release must live in the namespace tenant-<tenantName>.
+tenantName: ""
+
+# Total pods (decision 31). redis-0 is the primary; the others replicate from it asynchronously.
+replicas: 1
+
+auth:
+  # The Secret the chart creates once (a pre-install hook) and every client reads.
+  existingSecret: redis-auth
+
+image:
+  repository: redis
+  tag: 8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+  pullPolicy: IfNotPresent
+
+exporter:
+  image:
+    repository: oliver006/redis_exporter
+    tag: v1.100.0@sha256:726d1dfe7f19aba7118541081a4991e367f6e6fda012756ab3cea3a3a9852ea9
+
+# A full Redis fails writes (noeviction) instead of being OOM-killed. Keep it below the memory limit.
+maxmemory: 48mb
+
+resources:
+  requests:
+    cpu: 25m
+    memory: 32Mi
+  limits:
+    cpu: 100m
+    memory: 64Mi
+exporterResources:
+  requests:
+    cpu: 10m
+    memory: 16Mi
+  limits:
+    cpu: 50m
+    memory: 32Mi

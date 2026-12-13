@@ -1,0 +1,9 @@
+# Copyright 2026 The Nexus Authors
+# SPDX-License-Identifier: Apache-2.0
+- group: nexus.quantaspace.com
+  version: v1alpha1
+  kind: RealtimeGateway
+  chart: helm-charts/realtime-gateway
+  watchDependentResources: true
+  overrideValues:
+    image.tag: $SERVICE_IMAGE_TAG

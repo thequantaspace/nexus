@@ -1,0 +1,43 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": ["tenantName"],
+  "additionalProperties": false,
+  "properties": {
+    "tenantName": {
+      "type": "string",
+      "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+      "maxLength": 56
+    },
+    "instances": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 3
+    },
+    "image": {
+      "type": "string",
+      "pattern": "@sha256:[0-9a-f]{64}$"
+    },
+    "storage": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "size": {"type": "string", "pattern": "^[0-9]+(Mi|Gi)$"}
+      }
+    },
+    "resources": {"type": "object"},
+    "sharedBuffers": {
+      "type": "string",
+      "pattern": "^[0-9]+(kB|MB|GB)$"
+    },
+    "apps": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9]{0,30}$"
+      }
+    }
+  }
+}

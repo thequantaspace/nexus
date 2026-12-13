@@ -1,0 +1,19 @@
+# Copyright 2026 The Nexus Authors
+# SPDX-License-Identifier: Apache-2.0
+apiVersion: tlm.quantaspace.com/v1alpha1
+kind: ServiceBlueprint
+metadata:
+  name: redis
+spec:
+  target:
+    apiVersion: nexus.quantaspace.com/v1alpha1
+    kind: RedisInstance
+  eligibility:
+    plans: [free, subscription]
+  defaultEnablement: optOut
+  valueMapping:
+    tenantName: tenant.name
+    replicas: plan.redisReplicas
+    auth.existingSecret: redis-auth
+  readiness:
+    condition: Deployed

@@ -1,0 +1,8 @@
+# Copyright 2026 The Nexus Authors
+# SPDX-License-Identifier: Apache-2.0
+apiVersion: v2
+name: postgres
+description: A tenant's Postgres. One CloudNativePG Cluster with a role, a database and a credentials Secret for each application.
+type: application
+version: 0.1.0
+appVersion: "19.0"

@@ -1,0 +1,45 @@
+{{- /*
+Copyright 2026 The Nexus Authors
+SPDX-License-Identifier: Apache-2.0
+
+Each application gets a managed role that reads its password from pg-<app>-app. Postgres grants
+CONNECT on every new database to PUBLIC, so the pg_hba lines are what keep an application out of the
+others' databases; they also require TLS. CloudNativePG puts these lines before its catch-all rule.
+inheritedMetadata puts the tenant and instance labels on every object CloudNativePG creates, Pods included.
+*/ -}}
+{{- $apps := include "nexus.apps" . | splitList " " -}}
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: {{ include "nexus.cluster" . }}
+  labels:
+    {{- include "nexus.labels" . | nindent 4 }}
+spec:
+  instances: {{ .Values.instances }}
+  imageName: {{ .Values.image | quote }}
+  storage:
+    size: {{ .Values.storage.size }}
+  resources:
+    {{- toYaml .Values.resources | nindent 4 }}
+  postgresql:
+    parameters:
+      shared_buffers: {{ .Values.sharedBuffers | quote }}
+    pg_hba:
+      {{- range $app := $apps }}
+      - hostssl {{ $app }} {{ $app }} all scram-sha-256
+      - host {{ $app }} all all reject
+      {{- end }}
+  managed:
+    roles:
+      {{- range $app := $apps }}
+      - name: {{ $app }}
+        ensure: present
+        login: true
+        passwordSecret:
+          name: pg-{{ $app }}-app
+      {{- end }}
+  inheritedMetadata:
+    labels:
+      tlm.quantaspace.com/tenant: {{ include "nexus.tenant" . | quote }}
+      app.kubernetes.io/instance: {{ .Release.Name | quote }}
+      app.kubernetes.io/name: {{ include "nexus.blueprint" . }}

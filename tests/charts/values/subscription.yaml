@@ -12,3 +12,5 @@ autoscaling:
 podDisruptionBudget:
   enabled: true
   minAvailable: 1
+podAntiAffinity:
+  enabled: true

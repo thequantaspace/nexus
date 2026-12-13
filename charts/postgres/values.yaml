@@ -1,0 +1,33 @@
+# Copyright 2026 The Nexus Authors
+# SPDX-License-Identifier: Apache-2.0
+# Defaults for the postgres chart. The Cluster is named postgres-db, not postgres, because the
+# ExtendedNamespace operator already owns a ServiceAccount, Role and RoleBinding named postgres.
+
+# Required. The blueprint's valueMapping sets it. The release must live in the namespace tenant-<tenantName>.
+tenantName: ""
+
+# Total Postgres instances (the primary plus replicas). Free 1, subscription 3.
+instances: 1
+
+# CloudNativePG operand image, pinned by digest. The minimal image is smaller than the operator default.
+image: ghcr.io/cloudnative-pg/postgresql:19.0-minimal-trixie@sha256:e0e62f175db53e4aa6b019b83c3999bb3db6ff04feb9325b7e311b59873c0c23
+
+# One volume per instance: the free quota allows one PVC and the subscription quota three.
+storage:
+  size: 1Gi
+
+# Explicit, because the LimitRange default limit (128Mi) is below Postgres's default shared_buffers.
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+sharedBuffers: 64MB
+
+# One role, one database and one Secret (pg-<app>-app) for each application. The blueprint does not map it.
+apps:
+  - auth
+  - workspace
+  - messaging

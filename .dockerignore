@@ -1,0 +1,7 @@
+# Copyright 2026 The Nexus Authors
+# SPDX-License-Identifier: Apache-2.0
+# The operator images build from the repository root and need only the charts and the operator
+# directories. Service images use services/<name> as their context, so this file does not touch them.
+*
+!charts/
+!operators/helm/

@@ -15,9 +15,13 @@
 GO_SERVICES := auth messaging
 PY_SERVICES := workspace notification
 RS_SERVICES := realtime-gateway video
-CHARTS := auth workspace messaging realtime-gateway notification video
+SERVICE_CHARTS := auth workspace messaging realtime-gateway notification video
+OPERATORS := $(SERVICE_CHARTS) redis postgres
+CHARTS := $(OPERATORS)
+GEN_OPERATORS := $(foreach o,$(OPERATORS),$(if $(wildcard charts/$(o)/values.schema.json),$(o)))
 
-.PHONY: test lint contract-test images chart-test dashboards
+.PHONY: test lint contract-test images chart-test dashboards crds crd-check rbac rbac-check goldens golden-check \
+	generator-test blueprint-test install-blueprints install-operators check-operators operator-test tenant-run
 
 test:
 	@set -e; \
@@ -44,3 +48,49 @@ chart-test:
 
 dashboards:
 	kubectl apply -k deploy/dashboards
+
+# Generators write the generated files and nothing else does. Each -check target fails on drift.
+crds:
+	hack/gen-crds.py
+
+crd-check:
+	hack/gen-crds.py --check
+
+rbac:
+	@set -e; for o in $(GEN_OPERATORS); do hack/gen-operator-rbac.sh $$o; done
+
+rbac-check:
+	@set -e; for o in $(GEN_OPERATORS); do hack/gen-operator-rbac.sh --check $$o; done
+
+goldens:
+	cd tests/blueprints && uv run python resolver.py
+
+golden-check:
+	cd tests/blueprints && uv run python resolver.py --check
+
+# Offline generator tests (no cluster).
+generator-test:
+	cd tests/generators && uv run pytest -q
+
+# Needs the kind cluster `tlm` with the ServiceBlueprint CRD (server-side dry-runs).
+blueprint-test:
+	cd tests/blueprints && uv run pytest -q
+
+install-blueprints:
+	kubectl apply --server-side -f blueprints/
+
+install-operators:
+	hack/install-operators.sh
+
+# Eight Deployments Available, eight CRDs Established, eight blueprints present (brief 7).
+check-operators:
+	tests/operators/check_operators.sh
+
+# Kind suite (brief 8.1), needs the cluster `tlm` with operators and blueprints installed. Rerunnable; it creates and
+# deletes its own ExtendedNamespaces (m5t-*). About 12 minutes: the kinds run in parallel and the idempotency wait is 130 s.
+operator-test:
+	cd tests/operators && uv run python run.py lifecycle
+
+# Free and subscription tenants with every CR, quota usage, a rolling update, PDBs and anti-affinity.
+tenant-run:
+	cd tests/operators && uv run python run.py tenant

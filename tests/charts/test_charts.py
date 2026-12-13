@@ -25,11 +25,11 @@ VALUES = pathlib.Path(__file__).parent / "values"
 # chart -> blueprint, language, has HPA, has PDB, has ConfigMap
 CHARTS = {
     "auth": dict(bp="auth", lang="go", hpa=True, pdb=True, cm=False),
-    "workspace": dict(bp="workspace", lang="py", hpa=True, pdb=False, cm=True),
-    "messaging": dict(bp="messaging", lang="go", hpa=True, pdb=False, cm=True),
-    "realtime-gateway": dict(bp="realtime-gateway", lang="rust", hpa=True, pdb=False, cm=False),
-    "notification": dict(bp="notification", lang="py", hpa=False, pdb=False, cm=False),
-    "video": dict(bp="video-calls", lang="rust", hpa=True, pdb=False, cm=False),
+    "workspace": dict(bp="workspace", lang="py", hpa=True, pdb=True, cm=True),
+    "messaging": dict(bp="messaging", lang="go", hpa=True, pdb=True, cm=True),
+    "realtime-gateway": dict(bp="realtime-gateway", lang="rust", hpa=True, pdb=True, cm=False),
+    "notification": dict(bp="notification", lang="py", hpa=False, pdb=True, cm=False),
+    "video": dict(bp="video-calls", lang="rust", hpa=True, pdb=True, cm=False),
 }
 ENV = {
     "auth": {"JWT_SECRET"},
@@ -107,7 +107,7 @@ def test_pod_security_and_resources(chart):
     assert cpu(c["resources"]["limits"]["cpu"]) <= 500 and mem(c["resources"]["limits"]["memory"]) <= 512
     assert cpu(c["resources"]["requests"]["cpu"]) <= cpu(c["resources"]["limits"]["cpu"])
     assert pod["terminationGracePeriodSeconds"] == 30
-    assert "podAntiAffinity" in pod["affinity"]
+    assert "affinity" not in pod, "free plan renders no anti-affinity"
 
 
 def test_probes_on_metrics_port(chart):
@@ -191,9 +191,48 @@ def test_python_charts_get_tmp(chart):
     assert bool(tmp) == (CHARTS[chart]["lang"] == "py")
 
 
-def test_pdb_only_on_auth_when_enabled():
-    objs, _ = render("auth", "subscription.yaml")
-    assert objs["PodDisruptionBudget"]["spec"]["minAvailable"] == 1
+# Decision 30: chart -> (cpu request, memory request, cpu limit, memory limit)
+RESOURCES = {
+    "auth": ("10m", "16Mi", "100m", "64Mi"),
+    "messaging": ("10m", "16Mi", "100m", "64Mi"),
+    "realtime-gateway": ("10m", "16Mi", "100m", "64Mi"),
+    "video": ("10m", "16Mi", "100m", "64Mi"),
+    "workspace": ("10m", "64Mi", "150m", "160Mi"),
+    "notification": ("10m", "64Mi", "150m", "160Mi"),
+}
+
+
+def test_resources_follow_decision_30(chart):
+    objs, _ = render(chart, "free.yaml")
+    r = objs["Deployment"]["spec"]["template"]["spec"]["containers"][0]["resources"]
+    got = (r["requests"]["cpu"], r["requests"]["memory"], r["limits"]["cpu"], r["limits"]["memory"])
+    assert got == RESOURCES[chart], chart
+
+
+def test_pdb_and_anti_affinity_follow_decision_32(chart):
+    objs, _ = render(chart, "subscription.yaml")
+    sel = objs["Deployment"]["spec"]["selector"]["matchLabels"]
+    pdb = objs["PodDisruptionBudget"]
+    assert pdb["spec"]["minAvailable"] == 1 and pdb["spec"]["selector"]["matchLabels"] == sel
+    terms = objs["Deployment"]["spec"]["template"]["spec"]["affinity"]["podAntiAffinity"]
+    assert set(terms) == {"preferredDuringSchedulingIgnoredDuringExecution"}
+    (term,) = terms["preferredDuringSchedulingIgnoredDuringExecution"]
+    assert term["weight"] == 100
+    assert term["podAffinityTerm"] == {"topologyKey": "kubernetes.io/hostname", "labelSelector": {"matchLabels": sel}}
+
+
+def test_pdb_and_anti_affinity_are_independent_switches(chart):
+    r = helm(chart, "subscription.yaml", sets=["podAntiAffinity.enabled=false"])
+    assert r.returncode == 0, r.stderr
+    kinds = {d["kind"] for d in yaml.safe_load_all(r.stdout) if d}
+    assert "PodDisruptionBudget" in kinds and "affinity:" not in r.stdout
+    r = helm(chart, "subscription.yaml", sets=["podDisruptionBudget.enabled=false"])
+    assert "PodDisruptionBudget" not in r.stdout and "affinity:" in r.stdout
+
+
+def test_pod_anti_affinity_schema_is_closed(chart):
+    r = helm(chart, "subscription.yaml", sets=["podAntiAffinity.minAvailable=1"])
+    assert r.returncode != 0 and "podAntiAffinity" in r.stderr
 
 
 @pytest.mark.parametrize("chart", ["workspace", "messaging"])
@@ -223,7 +262,7 @@ def test_free_plan_totals_fit_quota():
         r = objs["Deployment"]["spec"]["template"]["spec"]["containers"][0]["resources"]
         cpu_req += int(r["requests"]["cpu"][:-1]); mem_req += int(r["requests"]["memory"][:-2])
         cpu_lim += int(r["limits"]["cpu"][:-1]); mem_lim += int(r["limits"]["memory"][:-2])
-    assert (cpu_req, mem_req, cpu_lim, mem_lim) == (150, 320, 1500, 1024)
+    assert (cpu_req, mem_req, cpu_lim, mem_lim) == (60, 192, 700, 576)
     assert cpu_req <= 1000 and mem_req <= 1536 and cpu_lim <= 2000 and mem_lim <= 3072
 
 

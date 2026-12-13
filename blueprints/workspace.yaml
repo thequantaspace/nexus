@@ -1,0 +1,27 @@
+# Copyright 2026 The Nexus Authors
+# SPDX-License-Identifier: Apache-2.0
+apiVersion: tlm.quantaspace.com/v1alpha1
+kind: ServiceBlueprint
+metadata:
+  name: workspace
+spec:
+  target:
+    apiVersion: nexus.quantaspace.com/v1alpha1
+    kind: WorkspaceService
+  dependsOn: [auth, postgres]
+  eligibility:
+    plans: [free, subscription]
+  defaultEnablement: optOut
+  valueMapping:
+    tenantName: tenant.name
+    replicaCount: plan.replicas
+    autoscaling: plan.autoscaling
+    podDisruptionBudget: plan.pdb
+    podAntiAffinity: plan.pdb
+    features.crossTenantCommunication: features.crossTenantCommunication.enabled
+  readiness:
+    condition: Deployed
+  ingress:
+    - {path: /channels, pathType: Exact, servicePort: 8443}
+    - {path: '/channels/[^/]+/members', pathType: RegularExpression, servicePort: 8443}
+    - {path: /members, pathType: Exact, servicePort: 8443}

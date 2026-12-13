@@ -56,10 +56,16 @@ spec:
     tenantName: tenant.name
     replicaCount: plan.replicas
     autoscaling: plan.autoscaling
+    podDisruptionBudget: plan.pdb
+    podAntiAffinity: plan.pdb
     maxParticipants: features.video-calls.parameters.maxParticipants
   readiness:
     condition: Deployed
+  ingress:
+    - {path: /rooms, pathType: PathPrefix, servicePort: 8443}
 ```
+
+We route only the endpoints a browser or the public API needs, each to port 8443 (decision 33), and we map `podDisruptionBudget` and `podAntiAffinity` from `plan.pdb` (decision 32).
 
 ## Implementation
 
