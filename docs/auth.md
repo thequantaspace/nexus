@@ -23,7 +23,7 @@ Handles users, logins and tokens for one tenant. Every other service depends on 
 
 ## Config
 
-Env vars: `TENANT_NAME`, `JWT_SECRET` (from a Secret the operator generates for each tenant) and `PORT`. Written in Go. Users and setup tokens are stored in the tenant's Postgres, through a UserStore interface.
+Env vars: `TENANT_NAME`, `JWT_SECRET` (from the Secret `auth-jwt`, which the tenant operator generates for each tenant) and `PORT`. Written in Go. Users and setup tokens are stored in the tenant's Postgres, through a UserStore interface.
 
 ## Scaling
 
