@@ -65,7 +65,30 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.jwtSecret.name | quote }}
                   key: {{ .Values.jwtSecret.key | quote }}
-                  optional: true
+                  optional: false
+            - name: STORE_BACKEND
+              value: {{ .Values.storeBackend | quote }}
+            - name: SETUP_TOKEN_TTL
+              value: {{ .Values.setupTokenTTL | quote }}
+            - name: INTERNAL_CLIENTS
+              value: {{ join "," .Values.internalClients | quote }}
+            - name: PASSWORD_BCRYPT_COST
+              value: {{ .Values.bcryptCost | quote }}
+            - name: GOMEMLIMIT
+              valueFrom:
+                resourceFieldRef:
+                  resource: limits.memory
+            {{- if eq .Values.storeBackend "postgres" }}
+            {{- range $env, $key := dict "DB_HOST" "host" "DB_PORT" "port" "DB_NAME" "database" "DB_USER" "username" "DB_PASSWORD" "password" }}
+            - name: {{ $env }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.postgres.secretName | quote }}
+                  key: {{ $key }}
+            {{- end }}
+            - name: DB_SSLMODE
+              value: {{ .Values.postgres.sslMode | quote }}
+            {{- end }}
           livenessProbe:
             httpGet:
               path: /healthz

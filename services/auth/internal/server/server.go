@@ -16,6 +16,7 @@
 package server
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
@@ -40,21 +41,32 @@ import (
 // Route is one documented endpoint, registered with its exact method and path template.
 type Route struct{ Method, Path string }
 
+// readinessTimeout bounds the dependency check behind /readyz, such as the database ping.
+const readinessTimeout = time.Second
+
 // Server owns the readiness flag and builds the two handlers.
 type Server struct {
-	service string
-	routes  []Route
-	tel     *telemetry.Telemetry
-	ready   atomic.Bool
+	service  string
+	routes   []Route
+	tel      *telemetry.Telemetry
+	ready    atomic.Bool
+	check    func(context.Context) error
+	handlers map[Route]http.HandlerFunc
 }
 
-// New returns a Server that is not ready until SetReady(true).
+// New returns a Server that is not ready until SetReady(true). Routes without a handler answer 501.
 func New(service string, routes []Route, tel *telemetry.Telemetry) *Server {
-	return &Server{service: service, routes: routes, tel: tel}
+	return &Server{service: service, routes: routes, tel: tel, handlers: map[Route]http.HandlerFunc{}}
 }
 
 // SetReady flips readiness. Main sets it once listeners and TLS are up, and clears it on SIGTERM.
 func (s *Server) SetReady(v bool) { s.ready.Store(v) }
+
+// SetReadinessCheck adds a dependency check to /readyz. Call it before serving.
+func (s *Server) SetReadinessCheck(check func(context.Context) error) { s.check = check }
+
+// Handle implements one of the routes. Call it before ServiceHandler.
+func (s *Server) Handle(r Route, h http.HandlerFunc) { s.handlers[r] = h }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json")
@@ -66,10 +78,18 @@ func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
-func (s *Server) readiness(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) readiness(w http.ResponseWriter, r *http.Request) {
 	if !s.ready.Load() {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "not ready"})
 		return
+	}
+	if s.check != nil {
+		ctx, cancel := context.WithTimeout(r.Context(), readinessTimeout)
+		defer cancel()
+		if err := s.check(ctx); err != nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "not ready"})
+			return
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ready"})
 }
@@ -94,7 +114,11 @@ func (s *Server) ServiceHandler() http.Handler {
 	register("GET", "/healthz", s.health)
 	register("GET", "/readyz", s.readiness)
 	for _, r := range s.routes {
-		register(r.Method, r.Path, s.notImplemented)
+		h, ok := s.handlers[r]
+		if !ok {
+			h = s.notImplemented
+		}
+		register(r.Method, r.Path, h)
 	}
 	return s.instrument(mux, paths)
 }
@@ -137,6 +161,7 @@ func (s *Server) instrument(next http.Handler, paths *http.ServeMux) http.Handle
 
 		span.SetName(r.Method + " " + route)
 		attrs := []attribute.KeyValue{
+			attribute.String("tenant", s.tel.Tenant),
 			attribute.String("http.request.method", r.Method),
 			attribute.String("http.route", route),
 			attribute.Int("http.response.status_code", rec.code),

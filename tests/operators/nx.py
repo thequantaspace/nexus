@@ -1,11 +1,13 @@
 # Copyright 2026 The Nexus Authors
 # SPDX-License-Identifier: Apache-2.0
 """Shared helpers for the operator kind tests: kubectl and helm wrappers, waits, the result recorder."""
+import base64
 import copy
 import hashlib
 import json
 import os
 import pathlib
+import secrets
 import subprocess
 import sys
 import threading
@@ -186,7 +188,49 @@ def ens_create(name: str, plan: str):
                90, f"ExtendedNamespace {name} Ready")
     wait_until(lambda: all(kc("-n", ns, "get", "secret", f"{b}-tls", check=False).returncode == 0 for b in BLUEPRINTS),
                90, f"{ns} TLS Secrets")
+    for b in BLUEPRINTS:
+        ensure_generated_secrets(ns, b)
     return ns
+
+
+# ---- what TLM's tenant operator does before it creates a service CR ----
+
+def blueprint_spec(bp: str) -> dict:
+    return yaml.safe_load((ROOT / "blueprints" / f"{bp}.yaml").read_text())["spec"]
+
+
+def ensure_generated_secrets(ns: str, bp: str):
+    """Creates the blueprint's generatedSecrets as TLM does: 32 random bytes, base64url, once.
+
+    These tests create service CRs without TLM, so without this a chart that requires such a Secret
+    (auth's auth-jwt) never starts. An existing Secret is kept, as TLM keeps it.
+    """
+    for gs in blueprint_spec(bp).get("generatedSecrets", []):
+        if kc("-n", ns, "get", "secret", gs["name"], check=False).returncode == 0:
+            continue
+        value = base64.urlsafe_b64encode(secrets.token_bytes(32)).rstrip(b"=").decode()
+        SECRETS.add(value)
+        apply(ns, {"apiVersion": "v1", "kind": "Secret", "type": "Opaque",
+                   "metadata": {"name": gs["name"], "labels": {"tlm.quantaspace.com/generated-for": bp,
+                                                               SUITE_LABEL: "operator-test"}},
+                   "data": {gs["key"]: base64.b64encode(value.encode()).decode()}})
+
+
+# Blueprints whose chart reads a dependency's hook Secret, so their workloads can't become Ready alone.
+# auth reads pg-auth-app from postgres (milestone 8). The other services don't read theirs yet, so we
+# spare their namespaces a Postgres or Redis.
+NEEDS_DEPENDENCIES = {"auth"}
+
+
+def ensure_dependencies(ns: str, bp: str, fixture: str, tenant: str, timeout: float = 420):
+    """Creates bp's dependsOn CRs from their goldens and waits for them, as TLM orders a tenant's CRs."""
+    if bp not in NEEDS_DEPENDENCIES:
+        return
+    for dep in blueprint_spec(bp).get("dependsOn", []):
+        apply(ns, cr(dep, golden(dep, fixture, tenant)))
+    for dep in blueprint_spec(bp).get("dependsOn", []):
+        wait_until(lambda d=dep: deployed(ns, d), 120, f"{dep} Deployed=True in {ns}", interval=2)
+        wait_ready(ns, dep, timeout)
 
 
 def ens_delete(name: str):

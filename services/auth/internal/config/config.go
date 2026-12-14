@@ -19,12 +19,23 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"strings"
+	"time"
 )
 
 // Service is the blueprint name: Service, ServiceAccount and OTel service.name.
 const Service = "auth"
 
-var dnsLabel = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
+var (
+	dnsLabel = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
+	dnsName  = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`)
+)
+
+// Store backends for STORE_BACKEND.
+const (
+	BackendMemory   = "memory"
+	BackendPostgres = "postgres"
+)
 
 // Config is the validated process configuration.
 type Config struct {
@@ -33,8 +44,29 @@ type Config struct {
 	AdminPort    int
 	TLSDir       string
 	OTLPEndpoint string
-	JWTSecretSet bool
+	// JWTSecret is never logged. M8 only requires it to be present; no endpoint signs with it yet.
+	JWTSecret       string
+	StoreBackend    string
+	SetupTokenTTL   time.Duration
+	InternalClients []string
+	BcryptCost      int
+	DB              DB
 }
+
+// DB is the Postgres connection, from the Secret pg-auth-app. Used only with the postgres backend.
+type DB struct {
+	Host, Name, User, Password, SSLMode string
+	Port                                int
+}
+
+// Bounds for the settings that have them.
+const (
+	MinBcryptCost    = 10
+	MaxBcryptCost    = 14
+	MaxSetupTokenTTL = 30 * 24 * time.Hour
+)
+
+var sslModes = map[string]bool{"disable": true, "require": true, "verify-ca": true, "verify-full": true}
 
 // Parse builds a Config from a lookup function such as os.LookupEnv.
 func Parse(lookup func(string) (string, bool)) (Config, error) {
@@ -62,9 +94,52 @@ func Parse(lookup func(string) (string, bool)) (Config, error) {
 	if err = httpURL(c.OTLPEndpoint, "OTEL_EXPORTER_OTLP_ENDPOINT"); err != nil {
 		return Config{}, err
 	}
-	_, c.JWTSecretSet = lookup("JWT_SECRET")
-	c.JWTSecretSet = c.JWTSecretSet && get("JWT_SECRET", "") != ""
+	if c.JWTSecret = get("JWT_SECRET", ""); c.JWTSecret == "" {
+		return Config{}, fmt.Errorf("JWT_SECRET must be set")
+	}
+	if c.SetupTokenTTL, err = time.ParseDuration(get("SETUP_TOKEN_TTL", "72h")); err != nil ||
+		c.SetupTokenTTL < time.Minute || c.SetupTokenTTL > MaxSetupTokenTTL {
+		return Config{}, fmt.Errorf("SETUP_TOKEN_TTL must be a Go duration between 1m and 720h, got %q", get("SETUP_TOKEN_TTL", ""))
+	}
+	for _, name := range strings.Split(get("INTERNAL_CLIENTS", ""), ",") {
+		if name = strings.TrimSpace(name); name == "" {
+			continue
+		}
+		if len(name) > 253 || !dnsName.MatchString(name) {
+			return Config{}, fmt.Errorf("INTERNAL_CLIENTS must be comma-separated DNS names, got %q", name)
+		}
+		c.InternalClients = append(c.InternalClients, name)
+	}
+	if _, err = fmt.Sscanf(get("PASSWORD_BCRYPT_COST", "10"), "%d", &c.BcryptCost); err != nil ||
+		c.BcryptCost < MinBcryptCost || c.BcryptCost > MaxBcryptCost {
+		return Config{}, fmt.Errorf("PASSWORD_BCRYPT_COST must be an integer between %d and %d", MinBcryptCost, MaxBcryptCost)
+	}
+	switch c.StoreBackend = get("STORE_BACKEND", BackendMemory); c.StoreBackend {
+	case BackendMemory:
+	case BackendPostgres:
+		if c.DB, err = parseDB(get); err != nil {
+			return Config{}, err
+		}
+	default:
+		return Config{}, fmt.Errorf("STORE_BACKEND must be memory or postgres, got %q", c.StoreBackend)
+	}
 	return c, nil
+}
+
+func parseDB(get func(key, def string) string) (DB, error) {
+	d := DB{Host: get("DB_HOST", ""), Name: get("DB_NAME", ""), User: get("DB_USER", ""),
+		Password: get("DB_PASSWORD", ""), SSLMode: get("DB_SSLMODE", "require")}
+	for name, v := range map[string]string{"DB_HOST": d.Host, "DB_NAME": d.Name, "DB_USER": d.User, "DB_PASSWORD": d.Password} {
+		if v == "" {
+			return DB{}, fmt.Errorf("%s must be set when STORE_BACKEND=postgres", name)
+		}
+	}
+	if !sslModes[d.SSLMode] {
+		return DB{}, fmt.Errorf("DB_SSLMODE must be disable, require, verify-ca or verify-full, got %q", d.SSLMode)
+	}
+	var err error
+	d.Port, err = port(get("DB_PORT", "5432"), "DB_PORT")
+	return d, err
 }
 
 func port(s, name string) (int, error) {
@@ -85,12 +160,14 @@ func httpURL(s, name string) error {
 
 // LogFields is the effective config for the one startup log line. Secrets appear only as set or unset.
 func (c Config) LogFields() map[string]any {
-	jwt := "unset"
-	if c.JWTSecretSet {
-		jwt = "set"
-	}
-	return map[string]any{
+	f := map[string]any{
 		"service": Service, "tenant": c.Tenant, "port": c.Port, "admin_port": c.AdminPort,
-		"tls_dir": c.TLSDir, "otlp_endpoint": c.OTLPEndpoint, "jwt_secret": jwt,
+		"tls_dir": c.TLSDir, "otlp_endpoint": c.OTLPEndpoint, "jwt_secret": "set", "jwt_key_loaded": true,
+		"store_backend": c.StoreBackend, "setup_token_ttl": c.SetupTokenTTL.String(),
+		"internal_clients": c.InternalClients, "bcrypt_cost": c.BcryptCost,
 	}
+	if c.StoreBackend == BackendPostgres {
+		f["db"] = map[string]any{"host": c.DB.Host, "port": c.DB.Port, "name": c.DB.Name, "sslmode": c.DB.SSLMode, "password": "set"}
+	}
+	return f
 }

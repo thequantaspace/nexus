@@ -32,11 +32,12 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "${ROOT}/hack/lib/kind-images.sh"
 
 main() {
-  local names=("$@") name image
+  local names=("$@") name image old
   [[ ${#names[@]} -gt 0 ]] || names=("${ALL[@]}")
   for name in "${names[@]}"; do
     [[ -f "${ROOT}/services/${name}/Dockerfile" ]] || die "services/${name}/Dockerfile not found"
     log "building nexus-${name}"
+    old="$(image_id "nexus-${name}:dev")"
     docker build --network "${DOCKER_BUILD_NETWORK}" -t "nexus-${name}:dev" "${ROOT}/services/${name}" >&2
     image="$(content_image "nexus-${name}:dev" "nexus-${name}")"
     if [[ "${KIND_LOAD}" == "1" ]]; then
@@ -45,6 +46,8 @@ main() {
     else
       docker tag "nexus-${name}:dev" "${image}"
     fi
+    # A changed build leaves the previous image untagged; those filled the disk once.
+    drop_superseded "${old}" "nexus-${name}:dev"
     printf '%s %s\n' "${name}" "${image}"
   done
 }

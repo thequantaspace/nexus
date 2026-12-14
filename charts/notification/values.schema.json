@@ -64,6 +64,26 @@
         }
       }
     },
+    "productName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "mailFrom": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 254,
+      "pattern": "^[^@\\s]+@[^@\\s]+$"
+    },
+    "internalClients": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$",
+        "maxLength": 253
+      }
+    },
     "podDisruptionBudget": {
       "type": "object",
       "additionalProperties": false,

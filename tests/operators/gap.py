@@ -5,7 +5,8 @@ import copy
 import time
 import traceback
 
-from nx import REC, Timeout, apply, cond, cr, deployed, ens_create, ens_delete, get_cr, golden, instance_sel, kc, kj, wait_until, wait_ready
+from nx import (REC, Timeout, apply, cond, cr, deployed, ens_create, ens_delete, ensure_dependencies, get_cr, golden,
+                instance_sel, kc, kj, wait_ready, wait_until)
 
 TENANT = "m5t-gap"
 NS = f"tenant-{TENANT}"
@@ -29,6 +30,7 @@ def ready_replicas():
 def run_gap():
     try:
         ens_create(TENANT, "free")
+        ensure_dependencies(NS, "auth", "free", TENANT)
         good = golden("auth", "free", TENANT)
 
         bad = copy.deepcopy(good)

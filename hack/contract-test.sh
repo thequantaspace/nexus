@@ -39,6 +39,21 @@ openssl req -x509 -newkey rsa:2048 -nodes -keyout rogue.key -out rogue.crt -subj
 openssl req -newkey rsa:2048 -nodes -keyout client.key -out client.csr -subj /CN=probe 2>/dev/null
 printf 'subjectAltName=DNS:probe\nextendedKeyUsage=clientAuth\n' > client.ext
 openssl x509 -req -in client.csr -CA ca.crt -CAkey ca.key -CAcreateserial -out client.crt -days 1 -extfile client.ext 2>/dev/null
+# The tenant operator's identity (brief section 3.1): the only client allowed on the internal onboarding endpoints.
+# The look-alikes carry the right value where it must not count: the old bare name as a DNS SAN, the
+# right name as a URI or email SAN (with the right CN), and the right DNS SAN without the clientAuth EKU.
+OPERATOR=tlm-tenant-operator.tlm-system.svc
+issue_client() { # file, extensions
+  openssl req -newkey rsa:2048 -nodes -keyout "$1.key" -out "$1.csr" -subj "/CN=$OPERATOR" 2>/dev/null
+  printf '%b' "$2" > "$1.ext"
+  openssl x509 -req -in "$1.csr" -CA ca.crt -CAkey ca.key -CAcreateserial -out "$1.crt" -days 1 -extfile "$1.ext" 2>/dev/null
+}
+issue_client operator "subjectAltName=DNS:$OPERATOR\nextendedKeyUsage=clientAuth\n"
+issue_client bare "subjectAltName=DNS:tlm-tenant-operator\nextendedKeyUsage=clientAuth\n"
+issue_client uri "subjectAltName=URI:$OPERATOR\nextendedKeyUsage=clientAuth\n"
+issue_client email "subjectAltName=email:$OPERATOR\nextendedKeyUsage=clientAuth\n"
+issue_client noeku "subjectAltName=DNS:$OPERATOR\n"
+LOOKALIKES=(bare uri email noeku)
 
 blueprint() { [[ $1 == video ]] && echo video-calls || echo "$1"; }
 doc_route() {
@@ -56,8 +71,14 @@ for name in "${NAMES[@]}"; do
   openssl x509 -req -in srv.csr -CA ca.crt -CAkey ca.key -CAcreateserial -out tls/tls.crt -days 1 -extfile srv.ext 2>/dev/null
   cp ca.crt tls/ca.crt; chmod -R a+rX tls
 
+  # Milestone 8: auth needs a JWT key and an internal-client list; notification gets a closed SMTP port.
+  extra=()
+  case $name in
+    auth) extra=(-e "JWT_SECRET=$(openssl rand -hex 32)" -e STORE_BACKEND=memory -e INTERNAL_CLIENTS=$OPERATOR) ;;
+    notification) extra=(-e INTERNAL_CLIENTS=$OPERATOR -e SMTP_HOST=127.0.0.1 -e SMTP_PORT=1) ;;
+  esac
   CID=$(docker run -d --read-only --tmpfs /tmp --user 65532:65532 --cap-drop ALL --network host \
-    -e TENANT_NAME=contract -e PORT=18443 -e ADMIN_PORT=19090 \
+    -e TENANT_NAME=contract -e PORT=18443 -e ADMIN_PORT=19090 "${extra[@]}" \
     -e OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:1 -v "$TMP/tls:/etc/nexus/tls:ro" "nexus-$name:dev")
   for _ in $(seq 40); do curl -sf http://127.0.0.1:19090/readyz >/dev/null 2>&1 && break; sleep 0.25; done
 
@@ -82,6 +103,54 @@ for name in "${NAMES[@]}"; do
   [[ $code == 405 ]] && ok "$name" "DELETE $path 405" || bad "$name" "DELETE $path got '$code', want 405"
   code=$(curl -s -o /dev/null -w '%{http_code}' --cacert ca.crt --cert client.crt --key client.key --resolve "$bp:18443:127.0.0.1" "https://$bp:18443/no-such-path" 2>/dev/null || true)
   [[ $code == 404 ]] && ok "$name" "unknown path 404" || bad "$name" "unknown path got '$code', want 404"
+
+  op=(--cacert ca.crt --cert operator.crt --key operator.key --resolve "$bp:18443:127.0.0.1")
+  probe=(--cacert ca.crt --cert client.crt --key client.key --resolve "$bp:18443:127.0.0.1")
+  as_client() { echo --cacert ca.crt --cert "$1.crt" --key "$1.key" --resolve "$bp:18443:127.0.0.1"; }
+  status_of() { curl -s -o /dev/null -w '%{http_code}' "$@" 2>/dev/null || true; }
+  expect_code() { # name, description, want, curl args...
+    local n=$1 d=$2 want=$3 got; shift 3
+    got=$(status_of "$@")
+    [[ $got == "$want" ]] && ok "$n" "$d $want" || bad "$n" "$d got '$got', want $want"
+  }
+  if [[ $name == auth ]]; then
+    hdrs=$(curl -s -D - -o /dev/null "${probe[@]}" "https://$bp:18443/setup?token=contract-probe" 2>/dev/null | tr -d '\r' || true)
+    grep -qE '^HTTP/[0-9.]+ 200' <<<"$hdrs" && ok "$name" "GET /setup 200" || bad "$name" "GET /setup is not 200"
+    for h in "Cache-Control: no-store" "Referrer-Policy: no-referrer" "X-Content-Type-Options: nosniff" \
+      "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"; do
+      grep -qiF "$h" <<<"$hdrs" && ok "$name" "GET /setup sends $h" || bad "$name" "GET /setup lacks $h"
+    done
+    body='{"firstName":"Jane","lastName":"Doe","email":"admin@example.com","role":"workspace-admin","reissueSetupToken":false}'
+    users=(-X POST -H 'Content-Type: application/json' -H 'Idempotency-Key: tlm-admin-contract' -d "$body")
+    expect_code "$name" "POST /users from the probe client" 403 "${users[@]}" "${probe[@]}" "https://$bp:18443/users"
+    for c in "${LOOKALIKES[@]}"; do
+      # shellcheck disable=SC2046 # as_client prints separate curl arguments without spaces in them
+      expect_code "$name" "POST /users from the $c look-alike" 403 "${users[@]}" $(as_client "$c") "https://$bp:18443/users"
+    done
+    expect_code "$name" "POST /users from the operator" 201 "${users[@]}" "${op[@]}" "https://$bp:18443/users"
+    expect_code "$name" "POST /users replay" 200 "${users[@]}" "${op[@]}" "https://$bp:18443/users"
+    expect_code "$name" "GET /users/status" 200 "${op[@]}" "https://$bp:18443/users/status?key=tlm-admin-contract"
+    expect_code "$name" "GET /users/status from the probe client" 403 "${probe[@]}" "https://$bp:18443/users/status?key=tlm-admin-contract"
+    expect_code "$name" "POST /setup with a made-up token" 400 -X POST -H 'Content-Type: application/json' \
+      -d '{"token":"made-up","password":"contract-password-1"}' "${probe[@]}" "https://$bp:18443/setup"
+  fi
+  if [[ $name == notification ]]; then
+    body='{"email":"admin@example.com","firstName":"Jane","lastName":"Doe","tenantURL":"https://contract.example.com","setupURL":"https://contract.example.com/setup?token=x","expiresAt":"2026-12-31T00:00:00Z"}'
+    welcome=(-X POST -H 'Content-Type: application/json' -H 'Idempotency-Key: tlm-invite-contract' -d "$body")
+    expect_code "$name" "POST /welcome from the probe client" 403 "${welcome[@]}" "${probe[@]}" "https://$bp:18443/welcome"
+    for c in "${LOOKALIKES[@]}"; do
+      # shellcheck disable=SC2046 # as_client prints separate curl arguments without spaces in them
+      expect_code "$name" "POST /welcome from the $c look-alike" 403 "${welcome[@]}" $(as_client "$c") "https://$bp:18443/welcome"
+    done
+    body_of() { curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -H 'Idempotency-Key: tlm-invite-contract-2' -d "$1" "${op[@]}" "https://$bp:18443/welcome" 2>/dev/null || true; }
+    got=$(body_of "${body/admin@example.com/a,b@example.com}")
+    [[ $got == 400 ]] && ok "$name" "POST /welcome to a,b@example.com 400" || bad "$name" "POST /welcome to a,b@example.com got '$got', want 400"
+    expect_code "$name" "POST /welcome with no SMTP server" 502 "${welcome[@]}" "${op[@]}" "https://$bp:18443/welcome"
+  fi
+  # Neither service logs the admin's email or name.
+  if [[ $name == auth || $name == notification ]]; then
+    check "$name" "log holds no admin email or name" bash -c "! docker logs $CID 2>&1 | grep -qwE 'admin@example\.com|Jane|Doe'"
+  fi
 
   metrics=$(curl -sf http://127.0.0.1:19090/metrics || true)
   series() { grep '^http_requests_total{' <<<"$metrics" | grep "code=\"$1\"" | grep -q "route=\"$2\""; }

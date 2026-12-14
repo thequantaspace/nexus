@@ -20,6 +20,21 @@ log() { printf '==> %s\n' "$*" >&2; }
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
 # content_image <dev image> <repository>: prints <repository>:<first 12 hex digits of the image ID>.
+# Prints the image ID of a reference, or nothing when it doesn't exist.
+image_id() { docker image inspect "$1" --format '{{.Id}}' 2>/dev/null || true; }
+
+# Removes the image a rebuild of $2 replaced ($1, its ID before the build), when nothing else tags
+# it. We remove only that ID: a blanket "docker image prune" with the containerd image store also
+# deletes BuildKit's cache records, so the next unchanged build gets a new image ID and a new
+# content tag, and every rerun of the install rolls the Deployments.
+drop_superseded() {
+  local old="$1" ref="$2" tags
+  [[ -n "${old}" && "${old}" != "$(image_id "${ref}")" ]] || return 0
+  tags="$(docker image inspect "${old}" --format '{{len .RepoTags}}' 2>/dev/null || echo 1)"
+  [[ "${tags}" == 0 ]] || return 0
+  docker image rm "${old}" >/dev/null 2>&1 || true
+}
+
 content_image() {
   local id
   id="$(docker image inspect "$1" --format '{{.Id}}')"

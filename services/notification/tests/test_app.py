@@ -20,11 +20,11 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 
 from notification.app import SERVICE, Readiness, create_admin_app, create_app
 from notification.config import Config, ConfigError
+from notification.peer import ClientCert
 from notification.telemetry import Telemetry
 
 DOC_ROUTES = [
     ("POST", "/notify", "/notify"),
-    ("POST", "/welcome", "/welcome"),
 ]
 
 
@@ -93,7 +93,11 @@ def test_metrics_carry_tenant_and_route_template(service, admin):
     assert "/nope" not in body
     assert 'route="/healthz"' not in body  # the admin port is not measured
     families = {line.split()[2] for line in body.splitlines() if line.startswith("# TYPE")}
-    assert families == {"http_requests_total", "http_request_duration_seconds"}
+    assert families == {
+        "http_requests_total",
+        "http_request_duration_seconds",
+        "nexus_notification_emails_total",
+    }
     assert "service=" not in body
 
 
@@ -161,7 +165,7 @@ def test_client_san_is_recorded_when_the_transport_provides_it(telemetry, readin
         "query_string": b"",
         "headers": [],
         "scheme": "https",
-        "tls_client_san": "auth",
+        "tls_client": ClientCert(sans=(("DNS", "auth"), ("URI", "spiffe://x")), client_auth=True),
     }
     asyncio.run(app(scope, receive, send))
     (span,) = exporter.get_finished_spans()
@@ -173,7 +177,12 @@ def test_config_defaults():
     assert config == Config(tenant_name="t1")
     assert (config.port, config.admin_port, config.tls_dir) == (8443, 9090, "/etc/nexus/tls")
     assert config.otlp_endpoint == "http://otel-collector:4318"
-    assert (config.smtp_host, config.smtp_port) == (None, None)
+    assert config.smtp_host == "mailpit.platform-mail.svc.cluster.local."
+    assert config.smtp_port == 1025
+    # An absolute name never walks the pod's DNS search list (ndots:5).
+    assert config.smtp_host.endswith(".")
+    assert (config.product_name, config.mail_from) == ("Nexus", "no-reply@example.com")
+    assert config.internal_clients == ()
     json.dumps(config.__dict__)
 
 
@@ -193,15 +202,35 @@ def test_max_length_tenant_and_overrides():
             "TLS_DIR": "/tls",
             "OTEL_EXPORTER_OTLP_ENDPOINT": "http://c:4318",
             "SMTP_HOST": "mailpit",
-            "SMTP_PORT": "1025",
+            "SMTP_PORT": "2525",
+            "PRODUCT_NAME": "Acme Chat",
+            "MAIL_FROM": "hello@mail.example.com",
+            "INTERNAL_CLIENTS": " tlm-tenant-operator.tlm-system.svc, ,probe ,",
         }
     )
     assert (config.port, config.admin_port, config.tls_dir) == (1234, 5678, "/tls")
-    assert (config.smtp_host, config.smtp_port) == ("mailpit", 1025)
+    assert (config.smtp_host, config.smtp_port) == ("mailpit", 2525)
+    assert (config.product_name, config.mail_from) == ("Acme Chat", "hello@mail.example.com")
+    assert config.internal_clients == ("tlm-tenant-operator.tlm-system.svc", "probe")
 
 
 @pytest.mark.parametrize("name", ["PORT", "ADMIN_PORT", "SMTP_PORT"])
 @pytest.mark.parametrize("value", ["abc", "0", "70000"])
 def test_invalid_ports_are_errors(name, value):
+    with pytest.raises(ConfigError):
+        Config.from_env({"TENANT_NAME": "t1", name: value})
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("MAIL_FROM", "no-at-sign"),
+        ("MAIL_FROM", "a@b@c"),
+        ("MAIL_FROM", "a b@example.com"),
+        ("PRODUCT_NAME", "two\nlines"),
+        ("PRODUCT_NAME", "x" * 65),
+    ],
+)
+def test_invalid_mail_settings_are_errors(name, value):
     with pytest.raises(ConfigError):
         Config.from_env({"TENANT_NAME": "t1", name: value})

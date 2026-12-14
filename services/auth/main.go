@@ -12,7 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Command auth is the Nexus auth stub: it honours the platform contract and answers 501 on every endpoint.
+// Command auth is the Nexus auth service. In milestone 8 it implements the admin bootstrap
+// (POST /users, GET /users/status, GET and POST /setup); /login and /validate still answer 501.
 package main
 
 import (
@@ -30,15 +31,20 @@ import (
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 
+	"github.com/thequantaspace/nexus/services/auth/internal/accounts"
 	"github.com/thequantaspace/nexus/services/auth/internal/config"
 	"github.com/thequantaspace/nexus/services/auth/internal/server"
+	"github.com/thequantaspace/nexus/services/auth/internal/store"
+	"github.com/thequantaspace/nexus/services/auth/internal/store/memory"
+	"github.com/thequantaspace/nexus/services/auth/internal/store/postgres"
 	"github.com/thequantaspace/nexus/services/auth/internal/telemetry"
 )
 
 const (
-	drainDelay    = 5 * time.Second
-	shutdownGrace = 10 * time.Second
-	flushGrace    = 3 * time.Second
+	storeOpenTimeout = 30 * time.Second
+	drainDelay       = 5 * time.Second
+	shutdownGrace    = 10 * time.Second
+	flushGrace       = 3 * time.Second
 )
 
 func main() {
@@ -66,6 +72,16 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	srv := server.New(config.Service, server.Routes, tel)
+	users, closeStore, err := openStore(cfg, srv)
+	if err != nil {
+		return err
+	}
+	defer closeStore()
+	srv.MountAccounts(&server.Accounts{
+		Service:         &accounts.Service{Store: users, TokenTTL: cfg.SetupTokenTTL, BcryptCost: cfg.BcryptCost, Now: time.Now, Hashing: accounts.NewHashing()},
+		InternalClients: cfg.InternalClients,
+		Log:             log,
+	})
 
 	svcLn, err := net.Listen("tcp", ":"+strconv.Itoa(cfg.Port))
 	if err != nil {
@@ -110,4 +126,22 @@ func run(log *slog.Logger) error {
 	}
 	log.Info("stopped")
 	return nil
+}
+
+// openStore picks the UserStore for STORE_BACKEND. The Postgres store also gates /readyz on a ping.
+func openStore(cfg config.Config, srv *server.Server) (store.UserStore, func(), error) {
+	if cfg.StoreBackend == config.BackendMemory {
+		return memory.New(), func() {}, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), storeOpenTimeout)
+	defer cancel()
+	pg, err := postgres.Open(ctx, postgres.Options{
+		Host: cfg.DB.Host, Port: cfg.DB.Port, Database: cfg.DB.Name,
+		User: cfg.DB.User, Password: cfg.DB.Password, SSLMode: cfg.DB.SSLMode,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	srv.SetReadinessCheck(pg.Ping)
+	return pg, pg.Close, nil
 }

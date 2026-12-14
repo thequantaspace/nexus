@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 from nx import (BLUEPRINTS, HOOK_SECRETS, IDEMPOTENCY_SECONDS, REC, Timeout, apply, cond, cr, deployed, ens_create,
+                ensure_dependencies,
                 ens_delete, get_cr, golden, helm, instance_sel, kc, kj, manifest_hash, release, resource, revision,
                 secret_value, sha, snapshot, wait_ready, wait_until, workload_state)
 
@@ -255,6 +256,7 @@ class Lifecycle:
         k = self.k
         try:
             ens_create(k.tenant, k.plan)
+            ensure_dependencies(self.ns, self.bp, k.fixture, k.tenant)
             self.log(f"namespace {self.ns} ({k.plan}) ready")
             steps = [("create", self.create), ("update", self.update), ("idempotent", self.idempotent),
                      ("drift", self.drift), ("invalid", self.invalid), ("delete", self.delete)]

@@ -32,6 +32,7 @@ from uvicorn.protocols.http.h11_impl import H11Protocol
 
 from notification.app import SERVICE, Readiness, create_admin_app, create_app
 from notification.config import Config, ConfigError
+from notification.peer import from_ssl_object
 from notification.telemetry import Telemetry
 
 DRAIN_SECONDS = 5
@@ -60,15 +61,8 @@ def configure_logging() -> None:
     logging.basicConfig(level=logging.INFO, handlers=[handler], force=True)
 
 
-def _client_san(ssl_object: ssl.SSLObject | None) -> str | None:
-    """First SAN of the verified client certificate, if the transport has one."""
-    cert = ssl_object.getpeercert() if ssl_object else None
-    sans = (cert or {}).get("subjectAltName") or ()
-    return sans[0][1] if sans else None
-
-
 class PeerCertProtocol(H11Protocol):
-    """Exposes the client certificate's first SAN to the app as scope["tls_client_san"].
+    """Exposes the verified client certificate to the app as scope["tls_client"] (a ClientCert).
 
     We need this because uvicorn 0.56 puts no peer certificate in the ASGI scope, and the
     brief wants `tls.client.san` on every span. It relies on uvicorn internals: the
@@ -78,12 +72,12 @@ class PeerCertProtocol(H11Protocol):
 
     def connection_made(self, transport) -> None:  # type: ignore[no-untyped-def]
         super().connection_made(transport)
-        san = _client_san(transport.get_extra_info("ssl_object"))
+        client = from_ssl_object(transport.get_extra_info("ssl_object"))
         inner = self.app
 
         async def app(scope: Scope, receive: Receive, send: Send) -> None:
-            if san:
-                scope["tls_client_san"] = san
+            if client:
+                scope["tls_client"] = client
             await inner(scope, receive, send)
 
         self.app = app

@@ -20,7 +20,7 @@ OPERATORS := $(SERVICE_CHARTS) redis postgres
 CHARTS := $(OPERATORS)
 GEN_OPERATORS := $(foreach o,$(OPERATORS),$(if $(wildcard charts/$(o)/values.schema.json),$(o)))
 
-.PHONY: test lint contract-test images chart-test dashboards crds crd-check rbac rbac-check goldens golden-check \
+.PHONY: test lint contract-test store-contract-test images chart-test dashboards crds crd-check rbac rbac-check goldens golden-check \
 	generator-test blueprint-test install-blueprints install-operators check-operators operator-test tenant-run
 
 test:
@@ -37,6 +37,10 @@ lint:
 
 contract-test:
 	hack/contract-test.sh
+
+# The auth UserStore contract suite on memory and on a throwaway Postgres pod in the kind cluster `tlm`.
+store-contract-test:
+	hack/store-contract-test.sh
 
 images:
 	hack/build-images.sh

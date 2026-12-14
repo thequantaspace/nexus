@@ -16,6 +16,7 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | quote }}
 tlm.quantaspace.com/tenant: {{ include "nexus.tenant" . | quote }}
+tlm.quantaspace.com/service: {{ include "nexus.blueprint" . }}
 {{- end }}
 
 {{/* The tenant label stays truthful only when the release lives in tenant-<tenantName>. */}}

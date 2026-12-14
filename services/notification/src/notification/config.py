@@ -18,7 +18,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 DNS_LABEL = re.compile(r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$")
+MAIL_ADDRESS = re.compile(r"^[^@\s]+@[^@\s]+$")
 MAX_TENANT_LENGTH = 56
+MAX_PRODUCT_NAME_LENGTH = 64
+MAX_MAIL_FROM_LENGTH = 254
 
 
 class ConfigError(ValueError):
@@ -40,8 +43,23 @@ def _port(env: Mapping[str, str], name: str, default: int) -> int:
     return default if not raw else _parse_port(name, raw)
 
 
-def _optional(env: Mapping[str, str], name: str) -> str | None:
-    return env.get(name) or None
+def _product_name(raw: str) -> str:
+    if len(raw) > MAX_PRODUCT_NAME_LENGTH or "\r" in raw or "\n" in raw:
+        raise ConfigError(
+            f"PRODUCT_NAME must be at most {MAX_PRODUCT_NAME_LENGTH} characters on one line"
+        )
+    return raw
+
+
+def _mail_from(raw: str) -> str:
+    if len(raw) > MAX_MAIL_FROM_LENGTH or not MAIL_ADDRESS.match(raw):
+        raise ConfigError(f"MAIL_FROM must be a single address like name@domain, got {raw!r}")
+    return raw
+
+
+def _clients(raw: str) -> tuple[str, ...]:
+    """Comma-separated SANs, trimmed, empty items dropped. Empty means nobody is allowed."""
+    return tuple(item.strip() for item in raw.split(",") if item.strip())
 
 
 @dataclass(frozen=True)
@@ -51,8 +69,13 @@ class Config:
     admin_port: int = 9090
     tls_dir: str = "/etc/nexus/tls"
     otlp_endpoint: str = "http://otel-collector:4318"
-    smtp_host: str | None = None
-    smtp_port: int | None = None
+    # Absolute (trailing dot), so the resolver skips the search list: one of its domains can be
+    # forwarded upstream and time out, which made every send 10 s slower than the operator allows.
+    smtp_host: str = "mailpit.platform-mail.svc.cluster.local."
+    smtp_port: int = 1025
+    product_name: str = "Nexus"
+    mail_from: str = "no-reply@example.com"
+    internal_clients: tuple[str, ...] = ()
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> Config:
@@ -71,6 +94,9 @@ class Config:
             admin_port=_port(env, "ADMIN_PORT", defaults.admin_port),
             tls_dir=env.get("TLS_DIR") or defaults.tls_dir,
             otlp_endpoint=env.get("OTEL_EXPORTER_OTLP_ENDPOINT") or defaults.otlp_endpoint,
-            smtp_host=_optional(env, "SMTP_HOST"),
-            smtp_port=_parse_port("SMTP_PORT", env["SMTP_PORT"]) if env.get("SMTP_PORT") else None,
+            smtp_host=env.get("SMTP_HOST") or defaults.smtp_host,
+            smtp_port=_port(env, "SMTP_PORT", defaults.smtp_port),
+            product_name=_product_name(env.get("PRODUCT_NAME") or defaults.product_name),
+            mail_from=_mail_from(env.get("MAIL_FROM") or defaults.mail_from),
+            internal_clients=_clients(env.get("INTERNAL_CLIENTS", "")),
         )

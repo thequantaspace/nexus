@@ -18,10 +18,27 @@ podDisruptionBudget:
 # Preferred spread by hostname (decision 32). Off on the free plan, where a tenant has one replica.
 podAntiAffinity:
   enabled: false
-# The JWT Secret is created outside this chart. The pod reads it as an optional Secret reference (decision 26).
+# The tenant operator creates this Secret from the blueprint's generatedSecrets before it creates the AuthService
+# (decision 26). The reference isn't optional: auth refuses to start without the key.
 jwtSecret:
   name: auth-jwt
   key: JWT_SECRET
+
+# Where users and setup tokens live: postgres in a tenant, memory only for tests (STORE_BACKEND).
+storeBackend: postgres
+# The tenant's Postgres connection, from the Secret CloudNativePG creates for the auth role. sslmode is require, not
+# verify-full: the only CA Secret CloudNativePG gives us also holds the CA key, which we won't mount into auth.
+postgres:
+  secretName: pg-auth-app
+  sslMode: require
+# How long a setup link works (a Go duration, at most 720h).
+setupTokenTTL: 72h
+# Client certificate DNS SANs allowed on the internal endpoints POST /users and GET /users/status.
+# TLM's tenant operator presents tlm-tenant-operator.tlm-system.svc.
+internalClients:
+  - tlm-tenant-operator.tlm-system.svc
+# bcrypt cost for passwords set through /setup, 10 to 14.
+bcryptCost: 10
 
 image:
   repository: nexus-auth

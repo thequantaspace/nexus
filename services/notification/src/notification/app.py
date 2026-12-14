@@ -13,26 +13,38 @@
 # limitations under the License.
 """The two ASGI apps: the mTLS service app and the plain admin app."""
 
+import logging
 import time
 from dataclasses import dataclass
+from email.message import EmailMessage
 
-from fastapi import FastAPI, Response
+from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
+from opentelemetry import trace
 from opentelemetry.trace import SpanKind, Status, StatusCode
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 from prometheus_client import CONTENT_TYPE_LATEST
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from notification.config import Config
+from notification.mailer import SEND_ERRORS, Mailer, SmtpMailer
 from notification.telemetry import Telemetry
+from notification.welcome import (
+    InvalidRequest,
+    KeyLocks,
+    SentKeys,
+    build_message,
+    key_hash,
+    parse_idempotency_key,
+    parse_welcome,
+)
 
 SERVICE = "notification"
 UNMATCHED = "unmatched"
-ROUTES = (
-    ("POST", "/notify"),
-    ("POST", "/welcome"),
-)
+# A valid welcome body is under 5 KiB; this only bounds what we read before parsing.
+MAX_BODY_BYTES = 64 * 1024
 _propagator = TraceContextTextMapPropagator()
+log = logging.getLogger(SERVICE)
 
 
 @dataclass
@@ -78,7 +90,8 @@ class Instrumentation:
                 span.set_attribute("http.request.method", method)
                 span.set_attribute("http.route", route)
                 span.set_attribute("http.response.status_code", status)
-                san = scope.get("tls_client_san")
+                client = scope.get("tls_client")
+                san = client.first_san if client else None
                 if san:
                     span.set_attribute("tls.client.san", san)
                 if status >= 500:
@@ -105,16 +118,119 @@ def _add_health(app: FastAPI, readiness: Readiness) -> None:
         return JSONResponse({"status": "not ready"}, status_code=503)
 
 
-def create_app(config: Config, telemetry: Telemetry, readiness: Readiness) -> ASGIApp:
-    """The service app on the mTLS port: health, readiness and the doc routes (501)."""
+async def _read_body(request: Request) -> bytes:
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > MAX_BODY_BYTES:
+            raise InvalidRequest("body too large")
+    return bytes(body)
+
+
+class Welcome:
+    """POST /welcome, the inviteAdmin hook of the onboarding contract (version 1).
+
+    Outcomes: 202 sent, 200 duplicate, 502 smtp_unavailable, 403 forbidden_client and
+    400 invalid_request. A key is recorded only after SMTP accepts the message, and requests
+    with the same key run one at a time, so a retry after a failure sends again and a
+    concurrent retry of a success doesn't.
+    """
+
+    def __init__(
+        self, config: Config, telemetry: Telemetry, mailer: Mailer, sent_keys: SentKeys
+    ) -> None:
+        self.config = config
+        self.telemetry = telemetry
+        self.mailer = mailer
+        self.sent_keys = sent_keys
+        self.locks = KeyLocks()
+
+    async def __call__(self, request: Request) -> Response:
+        raw_key = request.headers.get("idempotency-key")
+        outcome, response = await self._handle(request)
+        tenant = self.config.tenant_name
+        span = trace.get_current_span()
+        span.set_attribute("tenant", tenant)
+        span.set_attribute("outcome", outcome)
+        log.info(
+            "welcome",
+            extra={
+                "fields": {
+                    "tenant": tenant,
+                    "key_hash": key_hash(raw_key) if raw_key is not None else None,
+                    "result": outcome,
+                }
+            },
+        )
+        return response
+
+    async def _handle(self, request: Request) -> tuple[str, Response]:
+        client = request.scope.get("tls_client")
+        if client is None or not client.internal(self.config.internal_clients):
+            return "forbidden_client", JSONResponse({"error": "forbidden_client"}, 403)
+        try:
+            key = parse_idempotency_key(request.headers.getlist("idempotency-key"))
+            welcome = parse_welcome(await _read_body(request))
+            message = build_message(welcome, key, self.config.product_name, self.config.mail_from)
+        except ValueError:  # InvalidRequest, or a header EmailMessage refuses
+            return "invalid_request", JSONResponse({"error": "invalid_request"}, 400)
+
+        async with self.locks.hold(key):
+            if self.sent_keys.contains(key):
+                self._count("duplicate")
+                return "duplicate", JSONResponse({"status": "duplicate"}, 200)
+            if not await self._send(message):
+                self._count("failed")
+                return "smtp_unavailable", JSONResponse({"error": "smtp_unavailable"}, 502)
+            self.sent_keys.add(key)
+            self._count("sent")
+            return "sent", JSONResponse({"status": "sent"}, 202)
+
+    async def _send(self, message: EmailMessage) -> bool:
+        # The SMTP error may name the recipient, so it is neither recorded nor logged.
+        with self.telemetry.tracer.start_as_current_span(
+            "smtp.send", record_exception=False, set_status_on_exception=False
+        ) as span:
+            span.set_attribute("tenant", self.config.tenant_name)
+            try:
+                await self.mailer.send(message)
+            except SEND_ERRORS:
+                span.set_attribute("result", "failed")
+                span.set_status(Status(StatusCode.ERROR))
+                return False
+            span.set_attribute("result", "sent")
+            return True
+
+    def _count(self, result: str) -> None:
+        self.telemetry.emails.labels(self.config.tenant_name, "welcome", result).inc()
+
+
+def create_app(
+    config: Config,
+    telemetry: Telemetry,
+    readiness: Readiness,
+    mailer: Mailer | None = None,
+    sent_keys: SentKeys | None = None,
+) -> ASGIApp:
+    """The service app on the mTLS port: health, readiness, /welcome and /notify (501)."""
     app = _bare_app()
     _add_health(app, readiness)
 
     async def not_implemented() -> Response:
         return JSONResponse({"error": "not implemented", "service": SERVICE}, status_code=501)
 
-    for method, path in ROUTES:
-        app.add_api_route(path, not_implemented, methods=[method], include_in_schema=False)
+    welcome = Welcome(
+        config,
+        telemetry,
+        mailer if mailer is not None else SmtpMailer(config.smtp_host, config.smtp_port),
+        sent_keys if sent_keys is not None else SentKeys(),
+    )
+    app.add_api_route("/notify", not_implemented, methods=["POST"], include_in_schema=False)
+
+    async def welcome_route(request: Request) -> Response:
+        return await welcome(request)
+
+    app.add_api_route("/welcome", welcome_route, methods=["POST"], include_in_schema=False)
     return Instrumentation(app, telemetry, config.tenant_name)
 
 

@@ -1,6 +1,6 @@
 # notification chart
 
-We deploy the notification stub service here. It serves the platform contract (mTLS on 8443, `/healthz`, `/readyz`, `/metrics` on 9090) and answers 501 on every business endpoint.
+We deploy the notification service here. It serves the platform contract (mTLS on 8443, `/healthz`, `/readyz`, `/metrics` on 9090). `POST /welcome` sends the admin's welcome email through SMTP, and only to callers whose client certificate SAN is in `internalClients`. `POST /notify` still answers 501.
 
 Users don't install this chart by hand. The Helm operator from M5 installs it from the `notification` blueprint. We install it directly only to verify it, for example with `make chart-test`.
 
@@ -18,8 +18,11 @@ Users don't install this chart by hand. The Helm operator from M5 installs it fr
 | --- | --- | --- |
 | `tenantName` | `""` | Required. The tenant name. The release must live in the namespace `tenant-<tenantName>`. |
 | `replicaCount` | `1` | Replica count. HPA, when enabled, takes over. |
-| `smtp.host` | `mailpit.platform-mail.svc.cluster.local` | SMTP host (Mailpit in `platform-mail`). |
-| `smtp.port` | `1025` | SMTP port. |
+| `smtp.host` | `mailpit.platform-mail.svc.cluster.local.` | SMTP host (Mailpit in `platform-mail`). The trailing dot makes it absolute, so DNS skips the search list. |
+| `smtp.port` | `1025` | SMTP port. The tenant operator's `allow-egress-platform-mail` policy opens it for pods labelled `tlm.quantaspace.com/service: notification`. |
+| `productName` | `Nexus` | Product name in the welcome email's subject, `Welcome to <productName>`. Env `PRODUCT_NAME`. |
+| `mailFrom` | `no-reply@example.com` | Sender address, also the domain of the `Message-ID`. Env `MAIL_FROM`. |
+| `internalClients` | `[tlm-tenant-operator.tlm-system.svc]` | DNS SANs of client certificates allowed to call `POST /welcome` (see `docs/notification.md` for the full rule), rendered comma-joined as env `INTERNAL_CLIENTS`. Empty allows nobody. |
 | `image.repository` | `nexus-notification` | Image repository. |
 | `image.tag` | `""` | Image tag. Empty uses the chart `appVersion`. |
 | `image.pullPolicy` | `IfNotPresent` | Image pull policy. |

@@ -58,6 +58,47 @@ NEGATIVE = {
 }
 
 
+# Brief section 1.2: the CRD itself refuses these, with or without the webhook.
+ONBOARDING_NEGATIVE = {
+    "fields override email": ("auth", lambda d: d["spec"]["onboarding"]["provisionAdmin"]["fields"].__setitem__("email", "x@example.com")),
+    "hook path with a query": ("auth", lambda d: d["spec"]["onboarding"]["adminStatus"].__setitem__("path", "/users/status?x=1")),
+    "hook port 0": ("auth", lambda d: d["spec"]["onboarding"]["adminStatus"].__setitem__("servicePort", 0)),
+    "reserved secret name": ("auth", lambda d: d["spec"]["generatedSecrets"].__setitem__(0, {"name": "tlm-admin-invite", "key": "K"})),
+    "unknown platform endpoint": ("notification", lambda d: d["spec"].__setitem__("platformEgress", ["collector"])),
+}
+
+
+@pytest.mark.parametrize("control", ONBOARDING_NEGATIVE)
+def test_onboarding_negative_controls_fail(blueprint_crd, control):
+    name, edit = ONBOARDING_NEGATIVE[control]
+    r = dry_run(mutated(name, edit))
+    assert r.returncode != 0, f"{control} was accepted"
+
+
+def test_onboarding_hooks_match_the_brief():
+    bps = load_blueprints()
+    auth, notification = bps["auth"]["spec"], bps["notification"]["spec"]
+    assert auth["generatedSecrets"] == [{"name": "auth-jwt", "key": "JWT_SECRET"}]
+    assert auth["onboarding"] == {
+        "provisionAdmin": {"path": "/users", "servicePort": 8443, "setupPath": "/setup", "fields": {"role": "workspace-admin"}},
+        "adminStatus": {"path": "/users/status", "servicePort": 8443},
+    }
+    assert notification["platformEgress"] == ["mail"]
+    assert notification["onboarding"] == {"inviteAdmin": {"path": "/welcome", "servicePort": 8443}}
+    # Exactly one blueprint declares each hook, and only notification sends mail.
+    for name, bp in bps.items():
+        if name not in ("auth", "notification"):
+            assert not {"onboarding", "generatedSecrets", "platformEgress"} & set(bp["spec"]), name
+
+
+def test_setup_path_is_an_exact_route_and_hooks_are_not_routed():
+    bps = load_blueprints()
+    routes = {(i["path"], i["pathType"]) for i in bps["auth"]["spec"]["ingress"]}
+    assert (bps["auth"]["spec"]["onboarding"]["provisionAdmin"]["setupPath"], "Exact") in routes
+    routed = {i["path"] for bp in bps.values() for i in bp["spec"].get("ingress", [])}
+    assert not routed & {"/users", "/users/status", "/welcome"}
+
+
 @pytest.mark.parametrize("control", NEGATIVE)
 def test_negative_controls_fail(blueprint_crd, control):
     r = dry_run(mutated("workspace", NEGATIVE[control]))

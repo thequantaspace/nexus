@@ -62,6 +62,12 @@ spec:
               value: {{ .Values.smtp.host | quote }}
             - name: SMTP_PORT
               value: {{ .Values.smtp.port | quote }}
+            - name: PRODUCT_NAME
+              value: {{ .Values.productName | quote }}
+            - name: MAIL_FROM
+              value: {{ .Values.mailFrom | quote }}
+            - name: INTERNAL_CLIENTS
+              value: {{ join "," .Values.internalClients | quote }}
           livenessProbe:
             httpGet:
               path: /healthz

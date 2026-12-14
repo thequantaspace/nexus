@@ -17,7 +17,9 @@ package server
 // Routes are the auth endpoints from docs/auth.md.
 var Routes = []Route{
 	{"POST", "/login"},
+	{"GET", "/setup"},
 	{"POST", "/setup"},
 	{"POST", "/users"},
+	{"GET", "/users/status"},
 	{"GET", "/validate"},
 }

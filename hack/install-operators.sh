@@ -42,13 +42,15 @@ is_service() {
 
 # Builds one operator image from the repository root and loads it. Prints the content image.
 build_operator() {
-  local name="$1" image
+  local name="$1" image old
   [[ -f "${ROOT}/operators/helm/${name}/Dockerfile" ]] || die "operators/helm/${name}/Dockerfile not found"
   log "building nexus-${name}-operator"
+  old="$(image_id "nexus-${name}-operator:dev")"
   docker build --network "${DOCKER_BUILD_NETWORK}" -f "${ROOT}/operators/helm/${name}/Dockerfile" \
     -t "nexus-${name}-operator:dev" "${ROOT}" >&2
   image="$(content_image "nexus-${name}-operator:dev" "nexus-${name}-operator")"
   load_image "nexus-${name}-operator:dev" "${image}"
+  drop_superseded "${old}" "nexus-${name}-operator:dev"
   printf '%s\n' "${image}"
 }
 

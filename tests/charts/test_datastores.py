@@ -248,3 +248,9 @@ def test_postgres_rejects_bad_apps(apps):
 @pytest.mark.parametrize("bad", ["instances=0", "instances=4", "storage.size=1GB", "sharedBuffers=64", "image=postgres:19"])
 def test_postgres_schema_rejects(bad):
     assert helm("postgres", sets=[bad]).returncode != 0
+
+
+def test_redis_pods_carry_the_service_label_outside_the_selector():
+    sts, _ = redis_sts()
+    assert sts["spec"]["template"]["metadata"]["labels"]["tlm.quantaspace.com/service"] == "redis"
+    assert "tlm.quantaspace.com/service" not in sts["spec"]["selector"]["matchLabels"]

@@ -32,11 +32,12 @@ CHARTS = {
     "video": dict(bp="video-calls", lang="rust", hpa=True, pdb=True),
 }
 ENV = {
-    "auth": {"JWT_SECRET"},
+    "auth": {"JWT_SECRET", "STORE_BACKEND", "SETUP_TOKEN_TTL", "INTERNAL_CLIENTS", "PASSWORD_BCRYPT_COST", "GOMEMLIMIT",
+             "DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD", "DB_SSLMODE"},
     "workspace": {"AUTH_URL"},
     "messaging": {"AUTH_URL", "REALTIME_URL", "NOTIFY_URL"},
     "realtime-gateway": {"AUTH_URL"},
-    "notification": {"SMTP_HOST", "SMTP_PORT"},
+    "notification": {"SMTP_HOST", "SMTP_PORT", "PRODUCT_NAME", "MAIL_FROM", "INTERNAL_CLIENTS"},
     "video": {"AUTH_URL", "MAX_PARTICIPANTS"},
 }
 COMMON_ENV = {"TENANT_NAME", "PORT", "ADMIN_PORT", "OTEL_EXPORTER_OTLP_ENDPOINT"}
@@ -129,6 +130,42 @@ def test_service_ports_and_selector_labels(chart):
     assert sel.items() <= svc["metadata"]["labels"].items()
 
 
+def test_service_label_on_pods_but_not_selectors(chart):
+    # Brief section 1.5: TLM's NetworkPolicies select pods by tlm.quantaspace.com/service. Selectors are
+    # immutable, so the label stays out of them.
+    bp = CHARTS[chart]["bp"]
+    objs, _ = render(chart, "subscription.yaml")
+    dep = objs["Deployment"]
+    assert dep["metadata"]["labels"]["tlm.quantaspace.com/service"] == bp
+    assert dep["spec"]["template"]["metadata"]["labels"]["tlm.quantaspace.com/service"] == bp
+    assert "tlm.quantaspace.com/service" not in dep["spec"]["selector"]["matchLabels"]
+    assert "tlm.quantaspace.com/service" not in objs["Service"]["spec"]["selector"]
+
+
+def test_auth_memory_backend_needs_no_database():
+    r = helm("auth", "free.yaml", sets=["storeBackend=memory"])
+    assert r.returncode == 0, r.stderr
+    dep = next(d for d in yaml.safe_load_all(r.stdout) if d and d["kind"] == "Deployment")
+    names = {e["name"] for e in dep["spec"]["template"]["spec"]["containers"][0]["env"]}
+    assert "STORE_BACKEND" in names and not any(n.startswith("DB_") for n in names)
+    assert "pg-auth-app" not in r.stdout
+
+
+@pytest.mark.parametrize("bad", [
+    "bcryptCost=9", "bcryptCost=15", "postgres.sslMode=disable", "setupTokenTTL=3 days", "storeBackend=redis",
+    "internalClients[0]=Not_A_Label", "internalClients[0]=a..b", "internalClients[0]=ends-with-dot.",
+    "postgres.secretName=",
+])
+def test_auth_schema_rejects(bad):
+    assert helm("auth", "free.yaml", sets=[bad]).returncode != 0, bad
+
+
+@pytest.mark.parametrize("bad", ["productName=", "mailFrom=nobody", "internalClients[0]=Not_A_Label",
+                                 "internalClients[0]=a..b"])
+def test_notification_schema_rejects(bad):
+    assert helm("notification", "free.yaml", sets=[bad]).returncode != 0, bad
+
+
 def test_tenant_label_everywhere(chart):
     for values in ("free.yaml", "subscription.yaml"):
         _, docs = render(chart, values)
@@ -176,12 +213,21 @@ def test_env_matches_contract(chart):
     assert env["OTEL_EXPORTER_OTLP_ENDPOINT"]["value"] == "http://otel-collector:4318"
     if chart == "auth":
         ref = env["JWT_SECRET"]["valueFrom"]["secretKeyRef"]
-        assert ref == {"name": "auth-jwt", "key": "JWT_SECRET", "optional": True}
+        assert ref == {"name": "auth-jwt", "key": "JWT_SECRET", "optional": False}
         assert "value" not in env["JWT_SECRET"]
+        assert env["STORE_BACKEND"]["value"] == "postgres" and env["SETUP_TOKEN_TTL"]["value"] == "72h"
+        assert env["INTERNAL_CLIENTS"]["value"] == "tlm-tenant-operator.tlm-system.svc"
+        assert env["PASSWORD_BCRYPT_COST"]["value"] == "10" and env["DB_SSLMODE"]["value"] == "require"
+        assert env["GOMEMLIMIT"]["valueFrom"] == {"resourceFieldRef": {"resource": "limits.memory"}}
+        for name, key in {"DB_HOST": "host", "DB_PORT": "port", "DB_NAME": "database", "DB_USER": "username",
+                          "DB_PASSWORD": "password"}.items():
+            assert env[name]["valueFrom"]["secretKeyRef"] == {"name": "pg-auth-app", "key": key}, name
     if chart == "video":
         assert env["MAX_PARTICIPANTS"]["value"] == "50"
     if chart == "notification":
         assert env["SMTP_PORT"]["value"] == "1025"
+        assert env["PRODUCT_NAME"]["value"] == "Nexus" and env["MAIL_FROM"]["value"] == "no-reply@example.com"
+        assert env["INTERNAL_CLIENTS"]["value"] == "tlm-tenant-operator.tlm-system.svc"
 
 
 def test_python_charts_get_tmp(chart):
@@ -262,7 +308,11 @@ def test_video_values_are_documented_defaults():
     docs = {c: yaml.safe_load((ROOT / "charts" / c / "values.yaml").read_text()) for c in CHARTS}
     assert docs["video"]["maxParticipants"] == 50
     assert docs["auth"]["jwtSecret"] == {"name": "auth-jwt", "key": "JWT_SECRET"}
-    assert docs["notification"]["smtp"] == {"host": "mailpit.platform-mail.svc.cluster.local", "port": 1025}
+    assert docs["auth"]["postgres"] == {"secretName": "pg-auth-app", "sslMode": "require"}
+    assert (docs["auth"]["storeBackend"], docs["auth"]["setupTokenTTL"], docs["auth"]["bcryptCost"]) == ("postgres", "72h", 10)
+    assert docs["auth"]["internalClients"] == docs["notification"]["internalClients"] == ["tlm-tenant-operator.tlm-system.svc"]
+    assert (docs["notification"]["productName"], docs["notification"]["mailFrom"]) == ("Nexus", "no-reply@example.com")
+    assert docs["notification"]["smtp"] == {"host": "mailpit.platform-mail.svc.cluster.local.", "port": 1025}
     assert docs["realtime-gateway"]["websocket"]["timeouts"] == {"request": "0s", "backendRequest": "0s"}
     for c, v in docs.items():
         assert v["tenantName"] == "" and v["replicaCount"] == 1

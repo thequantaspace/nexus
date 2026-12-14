@@ -38,7 +38,7 @@ class Telemetry:
         otlp_endpoint: str,
         span_exporter: SpanExporter | None = None,
     ) -> None:
-        # Keeps the exposition to the two families the contract names.
+        # Keeps the exposition to the families we declare, with no _created series.
         prometheus_client.disable_created_metrics()
         self.registry = CollectorRegistry()
         self.requests = Counter(
@@ -52,6 +52,12 @@ class Telemetry:
             "HTTP request duration on the service port.",
             ["tenant", "method", "route"],
             buckets=BUCKETS,
+            registry=self.registry,
+        )
+        self.emails = Counter(
+            "nexus_notification_emails",
+            "Emails handled, by kind and result (sent, duplicate or failed).",
+            ["tenant", "kind", "result"],
             registry=self.registry,
         )
         self.provider = TracerProvider(
