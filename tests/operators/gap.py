@@ -33,10 +33,10 @@ def run_gap():
 
         bad = copy.deepcopy(good)
         bad["image"] = {"repository": "nexus-auth-does-not-exist", "pullPolicy": "Always"}
-        t = time.time()
+        t = time.monotonic()
         apply(NS, cr("auth", bad))
         wait_until(lambda: deployed(NS, "auth"), 120, "Deployed=True", interval=1)
-        t_dep = time.time() - t
+        t_dep = time.monotonic() - t
         time.sleep(40)
         ready, want = ready_replicas()
         reasons = wait_until(waiting_reasons, 60, "a waiting reason")

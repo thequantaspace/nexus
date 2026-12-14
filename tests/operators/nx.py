@@ -22,7 +22,7 @@ SUITE_LABEL = "nexus.quantaspace.com/suite"
 API = "nexus.quantaspace.com/v1alpha1"
 IDEMPOTENCY_SECONDS = int(os.environ.get("IDEMPOTENCY_SECONDS", "130"))
 OPERATOR_NS = "nexus-system"
-T0 = time.time()
+T0 = time.monotonic()
 
 # blueprint name -> (kind, resource)
 KIND_OF = {
@@ -59,7 +59,7 @@ class Recorder:
         self.lines: list[str] = []
 
     def log(self, scope: str, msg: str):
-        line = f"[{time.time() - T0:6.0f}s] [{scope}] {msg}"
+        line = f"[{time.monotonic() - T0:6.0f}s] [{scope}] {msg}"
         with self.lock:
             self.lines.append(line)
             print(line, flush=True)
@@ -84,7 +84,7 @@ class Recorder:
             out.append(f"FAIL [{scope}] {name} -- {detail}")
         total = len(self.results)
         out.append(f"TOTAL {total} checks, {total - len(failed)} PASS, {len(failed)} FAIL, "
-                   f"runtime {time.time() - T0:.0f}s")
+                   f"runtime {time.monotonic() - T0:.0f}s")
         text = "\n".join(out)
         print(text, flush=True)
         self.lines.append(text)
@@ -137,7 +137,9 @@ def apply(ns: str | None, obj: dict, validate: str = "strict", check=True):
 
 
 def wait_until(fn, timeout: float, what: str, interval: float = 2.0):
-    end, last = time.time() + timeout, None
+    """Polls fn until it returns a truthy value. The deadline uses the monotonic clock: a wall-clock jump (the
+    host VM suspended and resumed) must not expire every wait at once while the cluster was frozen with us."""
+    end, last = time.monotonic() + timeout, None
     while True:
         try:
             last = fn()
@@ -145,7 +147,7 @@ def wait_until(fn, timeout: float, what: str, interval: float = 2.0):
                 return last
         except (RuntimeError, subprocess.TimeoutExpired, KeyError, IndexError, TypeError) as e:
             last = f"error: {e}"
-        if time.time() > end:
+        if time.monotonic() > end:
             raise Timeout(f"timed out after {timeout:.0f}s waiting for {what} (last: {str(last)[:300]})")
         time.sleep(interval)
 
@@ -274,9 +276,9 @@ def workload_state(ns: str, bp: str) -> tuple[bool, str]:
 
 
 def wait_ready(ns: str, bp: str, timeout: float) -> float:
-    t = time.time()
+    t = time.monotonic()
     wait_until(lambda: workload_state(ns, bp)[0] or False, timeout, f"{bp} workloads Ready in {ns}")
-    return time.time() - t
+    return time.monotonic() - t
 
 
 STABLE_KINDS = "deploy,sts,svc,sa,cm,secret,pdb,hpa,servicemonitor,cluster.postgresql.cnpg.io,database.postgresql.cnpg.io"

@@ -88,10 +88,10 @@ class Lifecycle:
 
     # -- steps --
     def create(self):
-        t = time.time()
+        t = time.monotonic()
         self.apply_spec(self.spec)
         wait_until(lambda: deployed(self.ns, self.bp), 120, "Deployed=True", interval=1)
-        t_dep = time.time() - t
+        t_dep = time.monotonic() - t
         rel = release(self.ns, self.bp)
         self.chk("create: Deployed=True, release deployed, name equals CR name",
                  rel and rel["info"]["status"] == "deployed" and rel["name"] == self.bp,
@@ -123,12 +123,12 @@ class Lifecycle:
 
     def settled(self, quiet=10, limit=90):
         """Waits until the children's resourceVersions stop moving (rollout status and PDB status still settle)."""
-        end, last, since = time.time() + limit, snapshot(self.ns, self.bp), time.time()
-        while time.time() < end and time.time() - since < quiet:
+        end, last, since = time.monotonic() + limit, snapshot(self.ns, self.bp), time.monotonic()
+        while time.monotonic() < end and time.monotonic() - since < quiet:
             time.sleep(2)
             cur = snapshot(self.ns, self.bp)
             if cur != last:
-                last, since = cur, time.time()
+                last, since = cur, time.monotonic()
         return last
 
     def idempotent(self):
@@ -156,11 +156,11 @@ class Lifecycle:
     def drift(self):
         kind, name = self.main_workload()
         uid = kj("-n", self.ns, "get", kind, name)["metadata"]["uid"]
-        t = time.time()
+        t = time.monotonic()
         kc("-n", self.ns, "delete", kind, name, "--wait=false", "--timeout=60s")
         try:
             wait_until(lambda: kj("-n", self.ns, "get", kind, name)["metadata"]["uid"] != uid, 60, f"{kind}/{name} recreated")
-            self.chk(f"drift: deleted {kind}/{name} restored within 60s", True, f"{time.time() - t:.0f}s")
+            self.chk(f"drift: deleted {kind}/{name} restored within 60s", True, f"{time.monotonic() - t:.0f}s")
         except Timeout as e:
             self.chk(f"drift: deleted {kind}/{name} restored within 60s", False, str(e))
         self.ready()
@@ -170,11 +170,11 @@ class Lifecycle:
         orig = kj("-n", self.ns, "get", kind, name)["spec"]["template"]["spec"]["containers"][0]["resources"]["limits"]["cpu"]
         kc("-n", self.ns, "patch", kind, name, "--type=json",
            "-p", f'[{{"op":"replace","path":"/{path[0]}","value":"{path[1]}"}}]')
-        t = time.time()
+        t = time.monotonic()
         cur = lambda: kj("-n", self.ns, "get", kind, name)["spec"]["template"]["spec"]["containers"][0]["resources"]["limits"]["cpu"]
         try:
             wait_until(lambda: cur() == orig, 150, f"{kind}/{name} limits.cpu restored", interval=2)
-            self.chk(f"drift: edited {kind}/{name} limits.cpu restored", True, f"{time.time() - t:.0f}s")
+            self.chk(f"drift: edited {kind}/{name} limits.cpu restored", True, f"{time.monotonic() - t:.0f}s")
         except Timeout as e:
             self.chk(f"drift: edited {kind}/{name} limits.cpu restored", False, str(e))
         self.ready()
@@ -219,12 +219,12 @@ class Lifecycle:
                       if not (o["kind"] == "Secret" and o["metadata"]["name"] in keep))
 
     def delete(self, label="delete"):
-        t = time.time()
+        t = time.monotonic()
         kc("-n", self.ns, "delete", resource(self.bp), self.bp, "--wait=false")
         try:
             wait_until(lambda: kc("-n", self.ns, "get", resource(self.bp), self.bp, check=False).returncode != 0,
                        120 if self.bp == "postgres" else 60, "CR gone (finalizer removed)")
-            self.chk(f"{label}: CR and finalizer gone", True, f"{time.time() - t:.0f}s")
+            self.chk(f"{label}: CR and finalizer gone", True, f"{time.monotonic() - t:.0f}s")
         except Timeout as e:
             self.chk(f"{label}: CR and finalizer gone", False, str(e))
         self.chk(f"{label}: Helm release gone", release(self.ns, self.bp) is None)

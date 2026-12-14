@@ -89,7 +89,7 @@ check-operators:
 # Kind suite (brief 8.1), needs the cluster `tlm` with operators and blueprints installed. Rerunnable; it creates and
 # deletes its own ExtendedNamespaces (m5t-*). About 12 minutes: the kinds run in parallel and the idempotency wait is 130 s.
 operator-test:
-	cd tests/operators && uv run python run.py lifecycle
+	cd tests/operators && uv run python -m unittest -q test_clock && uv run python run.py lifecycle
 
 # Free and subscription tenants with every CR, quota usage, a rolling update, PDBs and anti-affinity.
 tenant-run:

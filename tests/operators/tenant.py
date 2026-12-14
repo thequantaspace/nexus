@@ -49,7 +49,7 @@ class Tenant:
         return REC.check(self.s, n, ok, d)
 
     def create_all(self):
-        deps_of, applied, t0 = deps(), set(), time.time()
+        deps_of, applied, t0 = deps(), set(), time.monotonic()
         order = []
         while len(applied) < len(BLUEPRINTS):
             for b in BLUEPRINTS:
@@ -58,7 +58,7 @@ class Tenant:
                     apply(self.ns, cr(b, self.specs[b]))
                     applied.add(b)
                     order.append(b)
-            if time.time() - t0 > 900:
+            if time.monotonic() - t0 > 900:
                 raise Timeout(f"dependsOn order stuck, applied {order}")
             time.sleep(2)
         REC.log(self.s, f"applied in dependsOn order: {order}")
@@ -70,7 +70,7 @@ class Tenant:
                 wait_ready(self.ns, b, 420)
             except Timeout as e:
                 bad[b] = str(e)
-        self.chk("all eight CRs Deployed=True and workloads Ready", not bad, f"{time.time() - t0:.0f}s " + str(bad))
+        self.chk("all eight CRs Deployed=True and workloads Ready", not bad, f"{time.monotonic() - t0:.0f}s " + str(bad))
 
     def quota_check(self, label, table_check=True):
         rows, used, hard = quota(self.ns)
@@ -117,9 +117,9 @@ class Tenant:
         rev0 = revision(self.ns, b)
         rs0 = {o["metadata"]["name"] for o in kj("-n", self.ns, "get", "rs", "-l", instance_sel(b))["items"]}
         apply(self.ns, cr(b, spec))
-        t, peak_ok, peak = time.time(), True, 0
+        t, peak_ok, peak = time.monotonic(), True, 0
         wait_until(lambda: revision(self.ns, b) > rev0, 120, "new revision", interval=1)
-        while time.time() - t < 240:
+        while time.monotonic() - t < 240:
             rows, _, _ = quota(self.ns)
             peak = max(peak, rows[0][1])
             peak_ok &= all(u <= h for _, u, h, _ in rows)
@@ -131,7 +131,7 @@ class Tenant:
         quota_ev = [e["message"][:100] for e in ev if "exceeded quota" in e.get("message", "")]
         self.chk("rolling update (messaging podAntiAffinity): new ReplicaSet, rollout done under quota",
                  workload_state(self.ns, b)[0] and rs1 - rs0 and peak_ok and not quota_ev,
-                 f"{time.time() - t:.0f}s, peak pods {peak:g}, revision {rev0} -> {revision(self.ns, b)}, quota events {quota_ev}")
+                 f"{time.monotonic() - t:.0f}s, peak pods {peak:g}, revision {rev0} -> {revision(self.ns, b)}, quota events {quota_ev}")
         self.quota_check("after rolling update", table_check=False)
 
     def run(self):

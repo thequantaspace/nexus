@@ -17,6 +17,8 @@ Note: TLM milestones 4 and 5 delivered a stub of every service, its Helm chart a
 
 Note: TLM milestone 6 removed the cross-tenant communication feature from the workspace and messaging charts, blueprints, service config and docs (tlm-platform ADR 0001 decision 36). It also added `deploy/tlm/tenant-operator-rbac.yaml`, the ClusterRole that lets the TLM tenant operator manage the eight Nexus kinds, which `hack/install-operators.sh` applies.
 
+Note: the operator test suite now measures its deadlines with a monotonic clock, so a VM suspend can't time out a wait (found during TLM milestone 7).
+
 ## Open questions
 
 Design gaps are settled in tlm-platform docs/adr/0001-design-clarifications.md.
