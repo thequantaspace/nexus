@@ -595,6 +595,104 @@
           "legendFormat": "{{code}}"
         }
       ]
+    },
+    {
+      "id": 13,
+      "type": "timeseries",
+      "title": "Welcome store refusals (POST /welcome 503, 409)",
+      "description": "The idempotency store (the tenant Redis) is unreachable (503 store_unavailable) or another replica still holds the claim. TLM retries both, and nothing is sent without the claim.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 49,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 8
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (code) (increase(http_requests_total{tenant=\"$tenant\",method=\"POST\",route=\"/welcome\",code=~\"503|409\"}[$__rate_interval]))",
+          "legendFormat": "{{code}}"
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "type": "timeseries",
+      "title": "Welcome requests over 1 s",
+      "description": "POST /welcome requests slower than the 1 s bucket. A send should take well under 2 s; a run of slow ones points at DNS (the localdomain search path) or a slow mail server.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 49,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 8
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum(increase(http_request_duration_seconds_count{tenant=\"$tenant\",method=\"POST\",route=\"/welcome\"}[$__rate_interval])) - sum(increase(http_request_duration_seconds_bucket{tenant=\"$tenant\",method=\"POST\",route=\"/welcome\",le=\"1.0\"}[$__rate_interval]))",
+          "legendFormat": "slower than 1 s"
+        }
+      ]
     }
   ]
 }

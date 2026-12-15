@@ -68,6 +68,17 @@ spec:
               value: {{ .Values.mailFrom | quote }}
             - name: INTERNAL_CLIENTS
               value: {{ join "," .Values.internalClients | quote }}
+            - name: STORE_BACKEND
+              value: {{ .Values.storeBackend | quote }}
+            {{- if eq .Values.storeBackend "redis" }}
+            {{- range $name, $key := dict "REDIS_HOST" "host" "REDIS_PORT" "port" "REDIS_PASSWORD" "password" }}
+            - name: {{ $name }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.redis.secretName | quote }}
+                  key: {{ $key }}
+            {{- end }}
+            {{- end }}
           livenessProbe:
             httpGet:
               path: /healthz

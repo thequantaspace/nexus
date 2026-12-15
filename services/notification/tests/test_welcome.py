@@ -31,16 +31,24 @@ import pytest
 from fastapi.testclient import TestClient
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
+from notification import app as app_module
 from notification import mailer as mailer_module
 from notification.__main__ import JsonFormatter
 from notification.app import SERVICE, Readiness, create_app
+from notification.claims import (
+    IN_FLIGHT_TTL_SECONDS,
+    SENT_TTL_SECONDS,
+    Claim,
+    MemoryClaimStore,
+    StoreUnavailable,
+    connect_redis,
+)
 from notification.config import Config
 from notification.mailer import SMTP_TIMEOUT_SECONDS, SmtpMailer
 from notification.peer import ClientCert
 from notification.telemetry import Telemetry
 from notification.welcome import (
     KeyLocks,
-    SentKeys,
     WelcomeRequest,
     build_message,
     message_id,
@@ -125,14 +133,19 @@ def clock():
 
 
 @pytest.fixture
-def make_client(telemetry, mailer, clock):
-    def make(san=OPERATOR, config=None, mail=mailer, sent_keys=None):
+def store(clock):
+    return MemoryClaimStore(clock=clock)
+
+
+@pytest.fixture
+def make_client(telemetry, mailer, store):
+    def make(san=OPERATOR, config=None, mail=mailer, claims=None):
         app = create_app(
             config or make_config(),
             telemetry,
             Readiness(),
+            claims or store,
             mailer=mail,
-            sent_keys=sent_keys or SentKeys(clock=clock),
         )
         return TestClient(with_san(app, san))
 
@@ -178,11 +191,12 @@ def test_other_key_sends_again(client, mailer):
     assert len(mailer.sent) == 2
 
 
-def test_smtp_failure_is_502_and_the_key_is_not_recorded(client, mailer, telemetry):
+def test_smtp_failure_is_502_and_releases_the_claim(client, mailer, telemetry, store):
     mailer.fail = True
     response = post(client)
     assert (response.status_code, response.json()) == (502, {"error": "smtp_unavailable"})
     assert mailer.sent == []
+    assert asyncio.run(store.state(KEY)) is None
     mailer.fail = False
     assert post(client).status_code == 202
     assert len(mailer.sent) == 1
@@ -338,28 +352,121 @@ def test_rfc3339_variants_are_accepted(client, expires):
     assert post(client, body=_with(expiresAt=expires)).status_code == 202
 
 
-# Concurrency, TTL and eviction.
+# Concurrency, the shared store and its TTLs.
 
 
-def test_concurrent_same_key_sends_once(telemetry, mailer, clock):
-    mailer.delay = 0.05
-    app = with_san(
-        create_app(
-            make_config(), telemetry, Readiness(), mailer=mailer, sent_keys=SentKeys(clock=clock)
-        ),
-        OPERATOR,
+def _app(telemetry, mailer, store):
+    """One replica: its own app, and so its own per-key locks, on the shared store."""
+    return with_san(
+        create_app(make_config(), telemetry, Readiness(), store, mailer=mailer), OPERATOR
     )
 
-    async def run():
-        transport = httpx.ASGITransport(app=app)
-        async with httpx.AsyncClient(transport=transport, base_url="https://notification") as c:
-            requests = [
-                c.post("/welcome", json=BODY, headers={"Idempotency-Key": KEY}) for _ in range(5)
-            ]
-            return await asyncio.gather(*requests)
 
-    responses = asyncio.run(run())
+async def _post_concurrently(apps, key=KEY):
+    clients = [
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=a), base_url="https://notification")
+        for a in apps
+    ]
+    try:
+        return await asyncio.gather(
+            *(c.post("/welcome", json=BODY, headers={"Idempotency-Key": key}) for c in clients)
+        )
+    finally:
+        for c in clients:
+            await c.aclose()
+
+
+def test_concurrent_same_key_sends_once(telemetry, mailer, store):
+    mailer.delay = 0.05
+    app = _app(telemetry, mailer, store)
+    responses = asyncio.run(_post_concurrently([app] * 5))
     assert sorted(r.status_code for r in responses) == [200, 200, 200, 200, 202]
+    assert len(mailer.sent) == 1
+
+
+def test_two_replicas_sharing_a_store_send_once(telemetry, mailer, store):
+    mailer.delay = 0.3  # longer than one poll, so the second replica sees the key in flight
+    replicas = [_app(telemetry, mailer, store), _app(telemetry, mailer, store)]
+    responses = asyncio.run(_post_concurrently(replicas))
+    assert sorted((r.status_code, r.json()["status"]) for r in responses) == [
+        (200, "duplicate"),
+        (202, "sent"),
+    ]
+    assert len(mailer.sent) == 1
+    assert asyncio.run(store.state(KEY)) is Claim.SENT
+
+
+def test_a_key_another_replica_sent_is_a_duplicate(client, mailer, store):
+    asyncio.run(store.claim(KEY))
+    asyncio.run(store.mark_sent(KEY))
+    response = post(client)
+    assert (response.status_code, response.json()) == (200, {"status": "duplicate"})
+    assert mailer.sent == []
+
+
+def test_a_key_still_in_flight_after_the_wait_is_a_retryable_503(
+    client, mailer, store, telemetry, monkeypatch
+):
+    monkeypatch.setattr(app_module, "IN_FLIGHT_WAIT_SECONDS", 0.2)
+    asyncio.run(store.claim(KEY))
+    response = post(client)
+    assert (response.status_code, response.json()) == (503, {"error": "in_flight"})
+    assert mailer.sent == []
+    assert email_counts(telemetry) == {"in_flight": 1.0}
+
+
+def test_in_flight_wait_fits_inside_the_operator_hook_budget():
+    assert app_module.IN_FLIGHT_WAIT_SECONDS <= 5
+
+
+def test_a_released_claim_lets_the_waiting_request_send(telemetry, mailer, store):
+    async def run():
+        assert await store.claim(KEY) is Claim.CLAIMED  # another replica, about to fail
+        app = _app(telemetry, mailer, store)
+        waiting = asyncio.create_task(_post_concurrently([app]))
+        await asyncio.sleep(0.25)
+        await store.release(KEY)
+        return await waiting
+
+    [response] = asyncio.run(run())
+    assert (response.status_code, response.json()) == (202, {"status": "sent"})
+    assert len(mailer.sent) == 1
+
+
+class DownStore:
+    async def claim(self, key):
+        raise StoreUnavailable("redis unavailable")
+
+    state = mark_sent = release = claim
+
+
+def test_store_down_is_503_and_nothing_is_sent(make_client, mailer, telemetry):
+    response = post(make_client(claims=DownStore()))
+    assert (response.status_code, response.json()) == (503, {"error": "store_unavailable"})
+    assert mailer.sent == []
+    assert email_counts(telemetry) == {"store_unavailable": 1.0}
+
+
+def test_unreachable_redis_is_a_fast_503(make_client, mailer, tmp_path):
+    closed = socket.socket()
+    closed.bind(("127.0.0.1", 0))
+    port = closed.getsockname()[1]
+    closed.close()
+    redis_store = connect_redis("127.0.0.1", port, "unused", str(tmp_path))
+    start = time.monotonic()
+    response = post(make_client(claims=redis_store))
+    assert (response.status_code, response.json()) == (503, {"error": "store_unavailable"})
+    assert time.monotonic() - start < 3
+    assert mailer.sent == []
+
+
+def test_mark_sent_failure_still_answers_sent(make_client, mailer, store):
+    class LosesTheWrite(MemoryClaimStore):
+        async def mark_sent(self, key):
+            raise StoreUnavailable("redis unavailable")
+
+    response = post(make_client(claims=LosesTheWrite()))
+    assert (response.status_code, response.json()) == (202, {"status": "sent"})
     assert len(mailer.sent) == 1
 
 
@@ -381,37 +488,21 @@ def test_key_locks_are_dropped_after_use():
     assert order == ["a in", "a out", "b in", "b out"]
 
 
-def test_sent_key_expires_after_24_hours(client, mailer, clock):
+def test_sent_key_outlives_the_72_hour_setup_link(client, mailer, clock):
+    assert SENT_TTL_SECONDS >= 72 * 3600
     assert post(client).status_code == 202
-    clock.now += 24 * 3600 - 1
+    clock.now += SENT_TTL_SECONDS - 1
     assert post(client).status_code == 200
     clock.now += 1
     assert post(client).status_code == 202
     assert len(mailer.sent) == 2
 
 
-def test_sent_keys_evict_expired_then_oldest(clock):
-    keys = SentKeys(ttl_seconds=10, max_entries=3, clock=clock)
-    keys.add("a")
-    clock.now += 5
-    keys.add("b")
-    keys.add("c")
-    clock.now += 6  # a is expired, b and c are not
-    keys.add("d")
-    assert [k for k in "abcd" if keys.contains(k)] == ["b", "c", "d"]
-    keys.add("e")  # full and nothing expired: the oldest (b) goes
-    assert [k for k in "bcde" if keys.contains(k)] == ["c", "d", "e"]
-    assert len(keys) == 3
-
-
-def test_sent_keys_default_bounds():
-    keys = SentKeys()
-    assert (keys.ttl_seconds, keys.max_entries) == (86400, 10_000)
-    for i in range(10_001):
-        keys.add(str(i))
-    assert len(keys) == 10_000
-    assert not keys.contains("0")
-    assert keys.contains("10000")
+def test_an_abandoned_claim_expires(client, mailer, clock, store):
+    asyncio.run(store.claim(KEY))  # a replica that died mid-send
+    clock.now += IN_FLIGHT_TTL_SECONDS
+    assert post(client).status_code == 202
+    assert len(mailer.sent) == 1
 
 
 # The message.

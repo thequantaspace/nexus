@@ -56,7 +56,7 @@ class Telemetry:
         )
         self.emails = Counter(
             "nexus_notification_emails",
-            "Emails handled, by kind and result (sent, duplicate or failed).",
+            "Emails handled, by kind and result.",
             ["tenant", "kind", "result"],
             registry=self.registry,
         )

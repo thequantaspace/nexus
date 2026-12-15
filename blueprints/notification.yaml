@@ -8,7 +8,7 @@ spec:
   target:
     apiVersion: nexus.quantaspace.com/v1alpha1
     kind: NotificationService
-  dependsOn: [auth]
+  dependsOn: [auth, redis]
   eligibility:
     plans: [free, subscription]
   defaultEnablement: optOut

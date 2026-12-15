@@ -64,6 +64,27 @@
         }
       }
     },
+    "storeBackend": {
+      "type": "string",
+      "enum": [
+        "redis",
+        "memory"
+      ]
+    },
+    "redis": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "secretName"
+      ],
+      "properties": {
+        "secretName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 253
+        }
+      }
+    },
     "productName": {
       "type": "string",
       "minLength": 1,

@@ -37,7 +37,8 @@ ENV = {
     "workspace": {"AUTH_URL"},
     "messaging": {"AUTH_URL", "REALTIME_URL", "NOTIFY_URL"},
     "realtime-gateway": {"AUTH_URL"},
-    "notification": {"SMTP_HOST", "SMTP_PORT", "PRODUCT_NAME", "MAIL_FROM", "INTERNAL_CLIENTS"},
+    "notification": {"SMTP_HOST", "SMTP_PORT", "PRODUCT_NAME", "MAIL_FROM", "INTERNAL_CLIENTS", "STORE_BACKEND",
+                     "REDIS_HOST", "REDIS_PORT", "REDIS_PASSWORD"},
     "video": {"AUTH_URL", "MAX_PARTICIPANTS"},
 }
 COMMON_ENV = {"TENANT_NAME", "PORT", "ADMIN_PORT", "OTEL_EXPORTER_OTLP_ENDPOINT"}
@@ -161,7 +162,7 @@ def test_auth_schema_rejects(bad):
 
 
 @pytest.mark.parametrize("bad", ["productName=", "mailFrom=nobody", "internalClients[0]=Not_A_Label",
-                                 "internalClients[0]=a..b"])
+                                 "internalClients[0]=a..b", "storeBackend=postgres", "redis.secretName="])
 def test_notification_schema_rejects(bad):
     assert helm("notification", "free.yaml", sets=[bad]).returncode != 0, bad
 
@@ -228,6 +229,15 @@ def test_env_matches_contract(chart):
         assert env["SMTP_PORT"]["value"] == "1025"
         assert env["PRODUCT_NAME"]["value"] == "Nexus" and env["MAIL_FROM"]["value"] == "no-reply@example.com"
         assert env["INTERNAL_CLIENTS"]["value"] == "tlm-tenant-operator.tlm-system.svc"
+        assert env["STORE_BACKEND"]["value"] == "redis"
+        for name, key in {"REDIS_HOST": "host", "REDIS_PORT": "port", "REDIS_PASSWORD": "password"}.items():
+            assert env[name] == {"name": name, "valueFrom": {"secretKeyRef": {"name": "redis-auth", "key": key}}}
+
+
+def test_notification_memory_backend_reads_no_redis_secret():
+    r = helm("notification", "free.yaml", sets=["storeBackend=memory"])
+    assert r.returncode == 0, r.stderr
+    assert "REDIS_" not in r.stdout and "redis-auth" not in r.stdout
 
 
 def test_python_charts_get_tmp(chart):
@@ -313,6 +323,7 @@ def test_video_values_are_documented_defaults():
     assert docs["auth"]["internalClients"] == docs["notification"]["internalClients"] == ["tlm-tenant-operator.tlm-system.svc"]
     assert (docs["notification"]["productName"], docs["notification"]["mailFrom"]) == ("Nexus", "no-reply@example.com")
     assert docs["notification"]["smtp"] == {"host": "mailpit.platform-mail.svc.cluster.local.", "port": 1025}
+    assert docs["notification"]["redis"] == {"secretName": "redis-auth"}
     assert docs["realtime-gateway"]["websocket"]["timeouts"] == {"request": "0s", "backendRequest": "0s"}
     for c, v in docs.items():
         assert v["tenantName"] == "" and v["replicaCount"] == 1

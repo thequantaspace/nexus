@@ -22,6 +22,8 @@ MAIL_ADDRESS = re.compile(r"^[^@\s]+@[^@\s]+$")
 MAX_TENANT_LENGTH = 56
 MAX_PRODUCT_NAME_LENGTH = 64
 MAX_MAIL_FROM_LENGTH = 254
+BACKEND_MEMORY = "memory"
+BACKEND_REDIS = "redis"
 
 
 class ConfigError(ValueError):
@@ -57,6 +59,12 @@ def _mail_from(raw: str) -> str:
     return raw
 
 
+def _store_backend(raw: str) -> str:
+    if raw not in (BACKEND_MEMORY, BACKEND_REDIS):
+        raise ConfigError(f"STORE_BACKEND must be memory or redis, got {raw!r}")
+    return raw
+
+
 def _clients(raw: str) -> tuple[str, ...]:
     """Comma-separated SANs, trimmed, empty items dropped. Empty means nobody is allowed."""
     return tuple(item.strip() for item in raw.split(",") if item.strip())
@@ -76,6 +84,12 @@ class Config:
     product_name: str = "Nexus"
     mail_from: str = "no-reply@example.com"
     internal_clients: tuple[str, ...] = ()
+    # Where the welcome claims live: redis in a tenant (the chart sets it), memory for tests.
+    store_backend: str = BACKEND_MEMORY
+    # The redis chart's Service. Relative on purpose: the server certificate's SAN is `redis`,
+    # and the first search domain (<namespace>.svc.cluster.local) answers it at once.
+    redis_host: str = "redis"
+    redis_port: int = 6379
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> Config:
@@ -99,4 +113,15 @@ class Config:
             product_name=_product_name(env.get("PRODUCT_NAME") or defaults.product_name),
             mail_from=_mail_from(env.get("MAIL_FROM") or defaults.mail_from),
             internal_clients=_clients(env.get("INTERNAL_CLIENTS", "")),
+            store_backend=_store_backend(env.get("STORE_BACKEND") or defaults.store_backend),
+            redis_host=env.get("REDIS_HOST") or defaults.redis_host,
+            redis_port=_port(env, "REDIS_PORT", defaults.redis_port),
         )
+
+
+def redis_password(env: Mapping[str, str]) -> str:
+    """REDIS_PASSWORD, from the redis-auth Secret. Kept out of Config, which we log at startup."""
+    password = env.get("REDIS_PASSWORD", "")
+    if not password:
+        raise ConfigError("REDIS_PASSWORD must be set when STORE_BACKEND=redis")
+    return password

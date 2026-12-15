@@ -16,6 +16,15 @@ smtp:
   host: mailpit.platform-mail.svc.cluster.local.
   port: 1025
 
+# Where the welcome claims live (tlm-platform ADR 0001 decision 56). redis: the tenant's Redis, shared by
+# every replica, so one Idempotency-Key sends once across them. memory: one process only, for tests.
+storeBackend: redis
+# The redis chart's credentials Secret. Its host, port and password keys become REDIS_HOST, REDIS_PORT
+# and REDIS_PASSWORD. The redis chart serves TLS only and requires a client certificate, so we connect
+# with this pod's own notification-tls certificate, which chains to the same tenant CA.
+redis:
+  secretName: redis-auth
+
 # The welcome email's subject is "Welcome to <productName>" (rendered as env PRODUCT_NAME).
 productName: Nexus
 # The sender address and the domain of the Message-ID (env MAIL_FROM).

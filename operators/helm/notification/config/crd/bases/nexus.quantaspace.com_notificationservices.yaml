@@ -81,6 +81,20 @@ spec:
                     type: integer
                     minimum: 1
                     maximum: 65535
+              storeBackend:
+                type: string
+                enum:
+                - redis
+                - memory
+              redis:
+                type: object
+                required:
+                - secretName
+                properties:
+                  secretName:
+                    type: string
+                    minLength: 1
+                    maxLength: 253
               productName:
                 type: string
                 minLength: 1

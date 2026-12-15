@@ -146,6 +146,20 @@ for name in "${NAMES[@]}"; do
     got=$(body_of "${body/admin@example.com/a,b@example.com}")
     [[ $got == 400 ]] && ok "$name" "POST /welcome to a,b@example.com 400" || bad "$name" "POST /welcome to a,b@example.com got '$got', want 400"
     expect_code "$name" "POST /welcome with no SMTP server" 502 "${welcome[@]}" "${op[@]}" "https://$bp:18443/welcome"
+    # H1: with the redis backend and no Redis, nothing is sent and the answer is a retryable 503.
+    redis_pw=$(openssl rand -hex 16)
+    RCID=$(docker run -d --read-only --tmpfs /tmp --user 65532:65532 --cap-drop ALL --network host \
+      -e TENANT_NAME=contract -e PORT=28443 -e ADMIN_PORT=29090 -e INTERNAL_CLIENTS=$OPERATOR \
+      -e SMTP_HOST=127.0.0.1 -e SMTP_PORT=1 -e STORE_BACKEND=redis -e REDIS_HOST=127.0.0.1 -e REDIS_PORT=1 \
+      -e "REDIS_PASSWORD=$redis_pw" -e OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:1 \
+      -v "$TMP/tls:/etc/nexus/tls:ro" "nexus-$name:dev")
+    for _ in $(seq 40); do curl -sf http://127.0.0.1:29090/readyz >/dev/null 2>&1 && break; sleep 0.25; done
+    got=$(curl -s -w ' %{http_code}' "${welcome[@]}" --cacert ca.crt --cert operator.crt --key operator.key \
+      --resolve "$bp:28443:127.0.0.1" "https://$bp:28443/welcome" 2>/dev/null || true)
+    [[ $got == '{"error":"store_unavailable"} 503' ]] && ok "$name" "POST /welcome with Redis down 503 store_unavailable" \
+      || bad "$name" "POST /welcome with Redis down got '$got', want 503 store_unavailable"
+    check "$name" "log holds no Redis password" bash -c "! docker logs $RCID 2>&1 | grep -qF $redis_pw"
+    docker rm -f "$RCID" >/dev/null
   fi
   # Neither service logs the admin's email or name.
   if [[ $name == auth || $name == notification ]]; then

@@ -11,7 +11,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""The welcome email: request parsing, the message, and the in-memory dedupe of sent keys.
+"""The welcome email: request parsing, the message, and the per-key lock of one process.
 
 Nothing here logs. The request carries personal data and a single-use setup link, so the
 caller logs only the tenant, the key's hash prefix and the result.
@@ -23,9 +23,7 @@ import hashlib
 import html
 import json
 import re
-import time
-from collections import OrderedDict
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from email.message import EmailMessage
@@ -37,8 +35,6 @@ MAX_EMAIL_LENGTH = 254
 MAX_NAME_LENGTH = 100
 MAX_URL_LENGTH = 2048
 MAX_EXPIRES_AT_LENGTH = 64
-SENT_KEYS_TTL_SECONDS = 24 * 60 * 60
-SENT_KEYS_MAX_ENTRIES = 10_000
 
 
 class InvalidRequest(ValueError):
@@ -172,48 +168,6 @@ def build_message(
     message.set_content(text)
     message.add_alternative(page, subtype="html")
     return message
-
-
-class SentKeys:
-    """Idempotency keys we handed to SMTP, with the time we did. In process memory only.
-
-    Entries live 24 hours and at most 10,000 are kept: expired ones go first, then the oldest.
-    The clock is monotonic and injectable for tests.
-    """
-
-    def __init__(
-        self,
-        ttl_seconds: float = SENT_KEYS_TTL_SECONDS,
-        max_entries: int = SENT_KEYS_MAX_ENTRIES,
-        clock: Callable[[], float] = time.monotonic,
-    ) -> None:
-        self.ttl_seconds = ttl_seconds
-        self.max_entries = max_entries
-        self.clock = clock
-        self._sent: OrderedDict[str, float] = OrderedDict()
-
-    def __len__(self) -> int:
-        return len(self._sent)
-
-    def _expire(self, now: float) -> None:
-        # Insertion order is send order, so the expired entries sit at the front.
-        while self._sent:
-            oldest, sent_at = next(iter(self._sent.items()))
-            if now - sent_at < self.ttl_seconds:
-                return
-            del self._sent[oldest]
-
-    def contains(self, key: str) -> bool:
-        self._expire(self.clock())
-        return key in self._sent
-
-    def add(self, key: str) -> None:
-        now = self.clock()
-        self._expire(now)
-        self._sent.pop(key, None)
-        while len(self._sent) >= self.max_entries:
-            self._sent.popitem(last=False)
-        self._sent[key] = now
 
 
 class KeyLocks:

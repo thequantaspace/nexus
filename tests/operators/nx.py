@@ -219,16 +219,31 @@ def ensure_generated_secrets(ns: str, bp: str):
 # Blueprints whose chart reads a dependency's hook Secret, so their workloads can't become Ready alone.
 # auth reads pg-auth-app from postgres (milestone 8). The other services don't read theirs yet, so we
 # spare their namespaces a Postgres or Redis.
-NEEDS_DEPENDENCIES = {"auth"}
+# Blueprints whose pods can't start without their dependencies' Secrets (auth: postgres; notification:
+# redis-auth and auth's chain).
+NEEDS_DEPENDENCIES = {"auth", "notification"}
+
+
+def dependency_order(bp: str) -> list[str]:
+    """bp's dependsOn closure, dependencies first, as TLM orders a tenant's CRs."""
+    order: list[str] = []
+
+    def visit(b: str):
+        for dep in blueprint_spec(b).get("dependsOn", []):
+            if dep not in order:
+                visit(dep)
+                order.append(dep)
+
+    visit(bp)
+    return order
 
 
 def ensure_dependencies(ns: str, bp: str, fixture: str, tenant: str, timeout: float = 420):
-    """Creates bp's dependsOn CRs from their goldens and waits for them, as TLM orders a tenant's CRs."""
+    """Creates bp's dependency CRs from their goldens, each after its own dependencies are Ready."""
     if bp not in NEEDS_DEPENDENCIES:
         return
-    for dep in blueprint_spec(bp).get("dependsOn", []):
+    for dep in dependency_order(bp):
         apply(ns, cr(dep, golden(dep, fixture, tenant)))
-    for dep in blueprint_spec(bp).get("dependsOn", []):
         wait_until(lambda d=dep: deployed(ns, d), 120, f"{dep} Deployed=True in {ns}", interval=2)
         wait_ready(ns, dep, timeout)
 

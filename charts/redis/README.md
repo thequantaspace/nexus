@@ -7,7 +7,7 @@ We run a tenant's Redis here: one primary, optional asynchronous replicas, and m
 `replicas: N` runs `N` pods in one StatefulSet. `redis-0` is the primary and the other `N-1` pods replicate from it asynchronously. The `redis` Service selects only `redis-0`, so every client reaches the primary. Nothing promotes a replica if the primary fails. On the subscription plan the replicas give warm copies and a fast manual promotion path, not failover.
 Sentinel or a Redis operator can replace this on the same StatefulSet later, without changing the clients' host or Secret.
 
-Redis holds no volume. The data lives in an `emptyDir`, nothing is saved (`save ""`, `appendonly no`), and a restart loses it. We accept that for the demo: Redis holds pub/sub and room state only, and the quota leaves the PVCs to Postgres.
+Redis holds no volume. The data lives in an `emptyDir`, nothing is saved (`save ""`, `appendonly no`), and a restart loses it. We accept that for the demo: Redis holds pub/sub, room state and notification's welcome claims, and the quota leaves the PVCs to Postgres. A restart that drops the welcome claims reopens only a narrow duplicate-email window (tlm-platform ADR 0001 decision 56).
 
 ## In-cluster names
 

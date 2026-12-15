@@ -19,7 +19,8 @@ from fastapi.testclient import TestClient
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from notification.app import SERVICE, Readiness, create_admin_app, create_app
-from notification.config import Config, ConfigError
+from notification.claims import MemoryClaimStore
+from notification.config import Config, ConfigError, redis_password
 from notification.peer import ClientCert
 from notification.telemetry import Telemetry
 
@@ -45,7 +46,9 @@ def telemetry(exporter):
 
 @pytest.fixture
 def service(telemetry, readiness):
-    return TestClient(create_app(Config(tenant_name="t1"), telemetry, readiness))
+    return TestClient(
+        create_app(Config(tenant_name="t1"), telemetry, readiness, MemoryClaimStore())
+    )
 
 
 @pytest.fixture
@@ -136,7 +139,7 @@ def test_unknown_path_is_404_on_both_ports(service, admin):
 
 
 def test_server_error_marks_span_and_metrics(telemetry, readiness, exporter):
-    app = create_app(Config(tenant_name="t1"), telemetry, readiness)
+    app = create_app(Config(tenant_name="t1"), telemetry, readiness, MemoryClaimStore())
     app.app.add_api_route("/boom", lambda: 1 / 0, methods=["GET"])
     client = TestClient(app, raise_server_exceptions=False)
     assert client.get("/boom").status_code == 500
@@ -148,7 +151,7 @@ def test_server_error_marks_span_and_metrics(telemetry, readiness, exporter):
 def test_client_san_is_recorded_when_the_transport_provides_it(telemetry, readiness, exporter):
     import asyncio
 
-    app = create_app(Config(tenant_name="t1"), telemetry, readiness)
+    app = create_app(Config(tenant_name="t1"), telemetry, readiness, MemoryClaimStore())
     sent = []
 
     async def receive():
@@ -183,6 +186,7 @@ def test_config_defaults():
     assert config.smtp_host.endswith(".")
     assert (config.product_name, config.mail_from) == ("Nexus", "no-reply@example.com")
     assert config.internal_clients == ()
+    assert (config.store_backend, config.redis_host, config.redis_port) == ("memory", "redis", 6379)
     json.dumps(config.__dict__)
 
 
@@ -206,7 +210,15 @@ def test_max_length_tenant_and_overrides():
             "PRODUCT_NAME": "Acme Chat",
             "MAIL_FROM": "hello@mail.example.com",
             "INTERNAL_CLIENTS": " tlm-tenant-operator.tlm-system.svc, ,probe ,",
+            "STORE_BACKEND": "redis",
+            "REDIS_HOST": "redis-alt",
+            "REDIS_PORT": "6380",
         }
+    )
+    assert (config.store_backend, config.redis_host, config.redis_port) == (
+        "redis",
+        "redis-alt",
+        6380,
     )
     assert (config.port, config.admin_port, config.tls_dir) == (1234, 5678, "/tls")
     assert (config.smtp_host, config.smtp_port) == ("mailpit", 2525)
@@ -214,7 +226,20 @@ def test_max_length_tenant_and_overrides():
     assert config.internal_clients == ("tlm-tenant-operator.tlm-system.svc", "probe")
 
 
-@pytest.mark.parametrize("name", ["PORT", "ADMIN_PORT", "SMTP_PORT"])
+def test_unknown_store_backend_is_an_error():
+    with pytest.raises(ConfigError):
+        Config.from_env({"TENANT_NAME": "t1", "STORE_BACKEND": "postgres"})
+
+
+def test_redis_password_is_required_and_never_in_config():
+    with pytest.raises(ConfigError):
+        redis_password({})
+    env = {"TENANT_NAME": "t1", "STORE_BACKEND": "redis", "REDIS_PASSWORD": "pw-value-123"}
+    assert redis_password(env) == "pw-value-123"
+    assert "pw-value-123" not in json.dumps(Config.from_env(env).__dict__)
+
+
+@pytest.mark.parametrize("name", ["PORT", "ADMIN_PORT", "SMTP_PORT", "REDIS_PORT"])
 @pytest.mark.parametrize("value", ["abc", "0", "70000"])
 def test_invalid_ports_are_errors(name, value):
     with pytest.raises(ConfigError):

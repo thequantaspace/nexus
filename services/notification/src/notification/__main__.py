@@ -23,7 +23,7 @@ import os
 import signal
 import ssl
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 
 import uvicorn
@@ -31,7 +31,8 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from uvicorn.protocols.http.h11_impl import H11Protocol
 
 from notification.app import SERVICE, Readiness, create_admin_app, create_app
-from notification.config import Config, ConfigError
+from notification.claims import ClaimStore, MemoryClaimStore, RedisClaimStore, connect_redis
+from notification.config import BACKEND_REDIS, Config, ConfigError, redis_password
 from notification.peer import from_ssl_object
 from notification.telemetry import Telemetry
 
@@ -118,11 +119,20 @@ def build_servers(config: Config, service_app: ASGIApp, admin_app: ASGIApp) -> l
     return [Server(service), Server(admin)]
 
 
-async def run(config: Config, telemetry: Telemetry) -> None:
+def store_factory(config: Config, env: Mapping[str, str]) -> Callable[[], ClaimStore]:
+    """Checks the store's config now. The store itself is built in the event loop it serves."""
+    if config.store_backend == BACKEND_REDIS:
+        password = redis_password(env)
+        return lambda: connect_redis(config.redis_host, config.redis_port, password, config.tls_dir)
+    return MemoryClaimStore
+
+
+async def run(config: Config, telemetry: Telemetry, new_store: Callable[[], ClaimStore]) -> None:
     readiness = Readiness()
+    store = new_store()
     servers = build_servers(
         config,
-        create_app(config, telemetry, readiness),
+        create_app(config, telemetry, readiness, store),
         create_admin_app(readiness, telemetry),
     )
     loop = asyncio.get_running_loop()
@@ -152,6 +162,8 @@ async def run(config: Config, telemetry: Telemetry) -> None:
     for server in servers:
         server.should_exit = True
     await asyncio.gather(*tasks)
+    if isinstance(store, RedisClaimStore):
+        await store.client.aclose()
     await asyncio.to_thread(telemetry.shutdown)
     log.info("stopped")
 
@@ -160,13 +172,14 @@ def main() -> int:
     configure_logging()
     try:
         config = Config.from_env(os.environ)
+        new_store = store_factory(config, os.environ)
     except ConfigError as err:
         log.error("invalid configuration", extra={"fields": {"error": str(err)}})
         return 1
     log.info("startup config", extra={"fields": {"config": dataclasses.asdict(config)}})
     telemetry = Telemetry(SERVICE, config.tenant_name, config.otlp_endpoint)
     try:
-        asyncio.run(run(config, telemetry))
+        asyncio.run(run(config, telemetry, new_store))
     except Exception:
         log.exception("fatal")
         return 1
