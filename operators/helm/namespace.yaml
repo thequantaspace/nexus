@@ -1,0 +1,10 @@
+# Copyright 2026 The Nexus Authors
+# SPDX-License-Identifier: Apache-2.0
+# One namespace for every Nexus operator, so deleting one operator never deletes the others' home.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: nexus-system
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest

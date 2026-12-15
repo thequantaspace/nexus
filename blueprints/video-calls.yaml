@@ -1,0 +1,30 @@
+# Copyright 2026 The Nexus Authors
+# SPDX-License-Identifier: Apache-2.0
+apiVersion: tlm.quantaspace.com/v1alpha1
+kind: ServiceBlueprint
+metadata:
+  name: video-calls
+spec:
+  target:
+    apiVersion: nexus.quantaspace.com/v1alpha1
+    kind: VideoService
+  dependsOn: [auth, redis]
+  eligibility:
+    plans: [free, subscription]
+  defaultEnablement: optIn
+  parameters:
+    maxParticipants:
+      type: integer
+      default: 50
+      minimum: 2
+  valueMapping:
+    tenantName: tenant.name
+    replicaCount: plan.replicas
+    autoscaling: plan.autoscaling
+    podDisruptionBudget: plan.pdb
+    podAntiAffinity: plan.pdb
+    maxParticipants: features.video-calls.parameters.maxParticipants
+  readiness:
+    condition: Deployed
+  ingress:
+    - {path: /rooms, pathType: PathPrefix, servicePort: 8443}

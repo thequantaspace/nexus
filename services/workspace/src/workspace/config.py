@@ -1,0 +1,72 @@
+# Copyright 2026 The Nexus Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+"""Environment parsing: the boundary where bad config becomes a startup failure."""
+
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+
+DNS_LABEL = re.compile(r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$")
+MAX_TENANT_LENGTH = 56
+
+
+class ConfigError(ValueError):
+    """Raised when the environment holds a missing or invalid value."""
+
+
+def _port(env: Mapping[str, str], name: str, default: int) -> int:
+    raw = env.get(name)
+    if raw is None or raw == "":
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        raise ConfigError(f"{name} must be an integer, got {raw!r}") from None
+    if not 1 <= value <= 65535:
+        raise ConfigError(f"{name} must be between 1 and 65535, got {value}")
+    return value
+
+
+def _optional(env: Mapping[str, str], name: str) -> str | None:
+    return env.get(name) or None
+
+
+@dataclass(frozen=True)
+class Config:
+    tenant_name: str
+    port: int = 8443
+    admin_port: int = 9090
+    tls_dir: str = "/etc/nexus/tls"
+    otlp_endpoint: str = "http://otel-collector:4318"
+    auth_url: str | None = None
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str]) -> Config:
+        tenant = env.get("TENANT_NAME", "")
+        if not tenant:
+            raise ConfigError("TENANT_NAME is required")
+        if len(tenant) > MAX_TENANT_LENGTH or not DNS_LABEL.match(tenant):
+            raise ConfigError(
+                f"TENANT_NAME must be a DNS label of at most {MAX_TENANT_LENGTH} characters, "
+                f"got {tenant!r}"
+            )
+        defaults = cls(tenant_name=tenant)
+        return cls(
+            tenant_name=tenant,
+            port=_port(env, "PORT", defaults.port),
+            admin_port=_port(env, "ADMIN_PORT", defaults.admin_port),
+            tls_dir=env.get("TLS_DIR") or defaults.tls_dir,
+            otlp_endpoint=env.get("OTEL_EXPORTER_OTLP_ENDPOINT") or defaults.otlp_endpoint,
+            auth_url=_optional(env, "AUTH_URL"),
+        )

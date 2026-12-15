@@ -1,0 +1,24 @@
+{{- /*
+Copyright 2026 The Nexus Authors
+SPDX-License-Identifier: Apache-2.0
+
+One database per application, owned by the application's role. The reclaim policy is set to
+retain explicitly, so deleting a Database object never drops the data.
+*/ -}}
+{{- $apps := include "nexus.apps" . | splitList " " -}}
+{{- range $app := $apps }}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: {{ include "nexus.cluster" $ }}-{{ $app }}
+  labels:
+    {{- include "nexus.labels" $ | nindent 4 }}
+spec:
+  cluster:
+    name: {{ include "nexus.cluster" $ }}
+  name: {{ $app }}
+  owner: {{ $app }}
+  ensure: present
+  databaseReclaimPolicy: retain
+{{- end }}

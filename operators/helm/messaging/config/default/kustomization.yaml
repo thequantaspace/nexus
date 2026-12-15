@@ -1,0 +1,8 @@
+# Copyright 2026 The Nexus Authors
+# SPDX-License-Identifier: Apache-2.0
+namespace: nexus-system
+namePrefix: nexus-messaging-
+resources:
+  - ../crd
+  - ../rbac
+  - ../manager

@@ -15,11 +15,11 @@ Manages channels, membership and permissions for the tenant's workspace.
 
 - On startup, creates a default `#general` channel and adds the workspace admin to it.
 - Validates tokens against the auth service.
-- Reads its feature values from the Helm values set by the blueprint's valueMapping. If `crossTenantCommunication` is true, it allows shared channels with members from other tenants, keyed by tenant name.
+- Channels and members belong to one tenant. There are no shared channels across tenants (decision 36).
 
 ## Config
 
-Env vars: `TENANT_NAME` and `AUTH_URL`. Feature values come from the chart's values, which the chart renders into a ConfigMap.
+Env vars: `TENANT_NAME` and `AUTH_URL`. The service reads no feature values: the chart renders no ConfigMap and no `FEATURES_FILE`.
 
 ## Scaling
 
@@ -27,9 +27,9 @@ The plan's default replicas, plus an HPA on subscription.
 
 ## Helm chart and operator
 
-- Chart at `/charts/workspace`. Its `values.yaml` defaults are the image, `replicaCount: 1`, autoscaling off, `authUrl`, and `features.crossTenantCommunication: false`.
+- Chart at `/charts/workspace`. Its `values.yaml` defaults are the image, `replicaCount: 1`, autoscaling off, and `authUrl`.
 - Its Helm operator lives at `/operators/helm/workspace` and watches the `WorkspaceService` kind in `nexus.quantaspace.com/v1alpha1`.
-- The tenant operator creates its CR after auth is ready, and sets the plan and feature values.
+- The tenant operator creates its CR after auth is ready, and sets the plan values.
 
 ## Default ServiceBlueprint
 
@@ -50,10 +50,17 @@ spec:
     tenantName: tenant.name
     replicaCount: plan.replicas
     autoscaling: plan.autoscaling
-    features.crossTenantCommunication: features.crossTenantCommunication.enabled
+    podDisruptionBudget: plan.pdb
+    podAntiAffinity: plan.pdb
   readiness:
     condition: Deployed
+  ingress:
+    - {path: /channels, pathType: Exact, servicePort: 8443}
+    - {path: '/channels/[^/]+/members', pathType: RegularExpression, servicePort: 8443}
+    - {path: /members, pathType: Exact, servicePort: 8443}
 ```
+
+We route only the endpoints a browser or the public API needs, each to port 8443 (decision 33), and we map `podDisruptionBudget` and `podAntiAffinity` from `plan.pdb` (decision 32).
 
 ## Implementation
 

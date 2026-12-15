@@ -1,0 +1,39 @@
+{{- /*
+Copyright 2026 The Nexus Authors
+SPDX-License-Identifier: Apache-2.0
+*/ -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: redis-config
+  labels:
+    {{- include "nexus.labels" . | nindent 4 }}
+data:
+  # TLS only: the plaintext port is off, and every client (replicas included) shows a certificate
+  # that chains to the tenant CA. The password lives in an include file written at start-up.
+  redis.conf: |
+    port 0
+    tls-port 6379
+    tls-cert-file /tls/tls.crt
+    tls-key-file /tls/tls.key
+    tls-ca-cert-file /tls/ca.crt
+    tls-auth-clients yes
+    tls-replication yes
+    save ""
+    appendonly no
+    dir /data
+    maxmemory {{ .Values.maxmemory }}
+    maxmemory-policy noeviction
+    include /tmp/auth.conf
+  # The password goes from the mounted Secret into a file in memory, never onto a command line.
+  # redis-0 is the primary; every other pod replicates from it.
+  entrypoint.sh: |
+    set -eu
+    umask 077
+    password="$(cat /auth/password)"
+    printf 'requirepass %s\nmasterauth %s\n' "${password}" "${password}" > /tmp/auth.conf
+    unset password
+    if [ "${HOSTNAME##*-}" = "0" ]; then
+      exec redis-server /conf/redis.conf
+    fi
+    exec redis-server /conf/redis.conf --replicaof redis-0.redis-headless 6379

@@ -1,0 +1,59 @@
+# Copyright 2026 The Nexus Authors
+# SPDX-License-Identifier: Apache-2.0
+# Defaults for the notification chart. The blueprint name (notification) is fixed in the templates, because the
+# ServiceAccount, the TLS Secret and the certificate SANs come from the ExtendedNamespace.
+
+# Required. The blueprint's valueMapping sets it. The release must live in the namespace tenant-<tenantName>.
+tenantName: ""
+
+replicaCount: 1
+# Mailpit lives in platform-mail. The tenant operator's allow-egress-platform-mail policy lets pods
+# labelled tlm.quantaspace.com/service: notification reach it on 1025, so no ExternalName Service is
+# needed.
+# The trailing dot makes the name absolute. Without it, ndots:5 walks the pod's search list first,
+# and kind's node adds `localdomain`, which CoreDNS forwards upstream and waits out: 10 s per send.
+smtp:
+  host: mailpit.platform-mail.svc.cluster.local.
+  port: 1025
+
+# Where the welcome claims live (tlm-platform ADR 0001 decision 56). redis: the tenant's Redis, shared by
+# every replica, so one Idempotency-Key sends once across them. memory: one process only, for tests.
+storeBackend: redis
+# The redis chart's credentials Secret. Its host, port and password keys become REDIS_HOST, REDIS_PORT
+# and REDIS_PASSWORD. The redis chart serves TLS only and requires a client certificate, so we connect
+# with this pod's own notification-tls certificate, which chains to the same tenant CA.
+redis:
+  secretName: redis-auth
+
+# The welcome email's subject is "Welcome to <productName>" (rendered as env PRODUCT_NAME).
+productName: Nexus
+# The sender address and the domain of the Message-ID (env MAIL_FROM).
+mailFrom: no-reply@example.com
+# Client certificate DNS SANs allowed to call POST /welcome (env INTERNAL_CLIENTS, comma-joined).
+# TLM's tenant operator presents tlm-tenant-operator.tlm-system.svc.
+# Empty allows nobody.
+internalClients:
+  - tlm-tenant-operator.tlm-system.svc
+
+podDisruptionBudget:
+  enabled: false
+  minAvailable: 1
+# Preferred spread by hostname (decision 32). Off on the free plan, where a tenant has one replica.
+podAntiAffinity:
+  enabled: false
+image:
+  repository: nexus-notification
+  tag: ""   # empty uses .Chart.AppVersion
+  pullPolicy: IfNotPresent
+
+otel:
+  endpoint: http://otel-collector:4318
+
+# Decision 30: sized from measured stub use. They fit the free plan's LimitRange.
+resources:
+  requests:
+    cpu: 10m
+    memory: 64Mi
+  limits:
+    cpu: 150m
+    memory: 160Mi

@@ -1,0 +1,58 @@
+# Copyright 2026 The Nexus Authors
+# SPDX-License-Identifier: Apache-2.0
+# Defaults for the auth chart. The blueprint name (auth) is fixed in the templates, because the
+# ServiceAccount, the TLS Secret and the certificate SANs come from the ExtendedNamespace.
+
+# Required. The blueprint's valueMapping sets it. The release must live in the namespace tenant-<tenantName>.
+tenantName: ""
+
+replicaCount: 1
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 70
+podDisruptionBudget:
+  enabled: false
+  minAvailable: 1
+# Preferred spread by hostname (decision 32). Off on the free plan, where a tenant has one replica.
+podAntiAffinity:
+  enabled: false
+# The tenant operator creates this Secret from the blueprint's generatedSecrets before it creates the AuthService
+# (decision 26). The reference isn't optional: auth refuses to start without the key.
+jwtSecret:
+  name: auth-jwt
+  key: JWT_SECRET
+
+# Where users and setup tokens live: postgres in a tenant, memory only for tests (STORE_BACKEND).
+storeBackend: postgres
+# The tenant's Postgres connection, from the Secret CloudNativePG creates for the auth role. sslmode is require, not
+# verify-full: the only CA Secret CloudNativePG gives us also holds the CA key, which we won't mount into auth.
+postgres:
+  secretName: pg-auth-app
+  sslMode: require
+# How long a setup link works (a Go duration, at most 720h).
+setupTokenTTL: 72h
+# Client certificate DNS SANs allowed on the internal endpoints POST /users and GET /users/status.
+# TLM's tenant operator presents tlm-tenant-operator.tlm-system.svc.
+internalClients:
+  - tlm-tenant-operator.tlm-system.svc
+# bcrypt cost for passwords set through /setup, 10 to 14.
+bcryptCost: 10
+
+image:
+  repository: nexus-auth
+  tag: ""   # empty uses .Chart.AppVersion
+  pullPolicy: IfNotPresent
+
+otel:
+  endpoint: http://otel-collector:4318
+
+# Decision 30: sized from measured stub use. They fit the free plan's LimitRange.
+resources:
+  requests:
+    cpu: 10m
+    memory: 16Mi
+  limits:
+    cpu: 100m
+    memory: 64Mi

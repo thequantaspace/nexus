@@ -1,0 +1,12 @@
+# Copyright 2026 The Nexus Authors
+# SPDX-License-Identifier: Apache-2.0
+# A free-plan RedisInstance. Apply it in the namespace tenant-t1.
+apiVersion: nexus.quantaspace.com/v1alpha1
+kind: RedisInstance
+metadata:
+  name: redis
+spec:
+  tenantName: t1
+  replicas: 1
+  auth:
+    existingSecret: redis-auth

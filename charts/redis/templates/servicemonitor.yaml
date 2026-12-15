@@ -1,0 +1,40 @@
+{{- /*
+Copyright 2026 The Nexus Authors
+SPDX-License-Identifier: Apache-2.0
+
+We scrape the redis_exporter sidecar (port name "metrics", 9121) through the
+headless Service, so every pod is a target, replicas included. The platform
+Prometheus selects every ServiceMonitor in every namespace, so we add no
+selector label. The exporter cannot set the tenant label itself, unlike the
+Nexus services, so we copy it from the pod label tlm.quantaspace.com/tenant.
+The headless Service must carry the app.kubernetes.io/name and
+app.kubernetes.io/instance labels this selector matches.
+*/ -}}
+{{- $blueprint := "redis" -}}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ $blueprint }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: {{ $blueprint }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/part-of: nexus
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+    app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
+    helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | quote }}
+    tlm.quantaspace.com/tenant: {{ required "tenantName is required" .Values.tenantName | quote }}
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ $blueprint }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  endpoints:
+    - port: metrics
+      path: /metrics
+      scheme: http
+      interval: 30s
+      scrapeTimeout: 10s
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_label_tlm_quantaspace_com_tenant]
+          targetLabel: tenant

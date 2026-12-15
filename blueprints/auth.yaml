@@ -1,0 +1,32 @@
+# Copyright 2026 The Nexus Authors
+# SPDX-License-Identifier: Apache-2.0
+apiVersion: tlm.quantaspace.com/v1alpha1
+kind: ServiceBlueprint
+metadata:
+  name: auth
+spec:
+  target:
+    apiVersion: nexus.quantaspace.com/v1alpha1
+    kind: AuthService
+  dependsOn: [postgres]
+  eligibility:
+    plans: [free, subscription]
+  defaultEnablement: optOut
+  valueMapping:
+    tenantName: tenant.name
+    replicaCount: plan.replicas
+    autoscaling: plan.autoscaling
+    podDisruptionBudget: plan.pdb
+    podAntiAffinity: plan.pdb
+  readiness:
+    condition: Deployed
+  ingress:
+    - {path: /login, pathType: Exact, servicePort: 8443}
+    - {path: /setup, pathType: Exact, servicePort: 8443}
+  # TLM creates this Secret with a random value before it creates the AuthService (decision 26).
+  generatedSecrets:
+    - {name: auth-jwt, key: JWT_SECRET}
+  # The onboarding hooks TLM calls over mutual TLS to bootstrap the first admin. Neither path is routed.
+  onboarding:
+    provisionAdmin: {path: /users, servicePort: 8443, setupPath: /setup, fields: {role: workspace-admin}}
+    adminStatus: {path: /users/status, servicePort: 8443}

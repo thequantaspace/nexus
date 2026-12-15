@@ -1,0 +1,19 @@
+# Copyright 2026 The Nexus Authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# We provision the Nexus dashboards once per cluster. The Grafana sidecar in
+# platform-observability watches the grafana_dashboard label in every namespace.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: platform-observability
+generatorOptions:
+  disableNameSuffixHash: true
+  labels:
+    grafana_dashboard: "1"
+configMapGenerator:
+  - name: nexus-services-dashboard
+    files:
+      - nexus-services.json
+  - name: nexus-data-stores-dashboard
+    files:
+      - nexus-data-stores.json

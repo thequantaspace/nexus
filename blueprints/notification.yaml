@@ -1,0 +1,25 @@
+# Copyright 2026 The Nexus Authors
+# SPDX-License-Identifier: Apache-2.0
+apiVersion: tlm.quantaspace.com/v1alpha1
+kind: ServiceBlueprint
+metadata:
+  name: notification
+spec:
+  target:
+    apiVersion: nexus.quantaspace.com/v1alpha1
+    kind: NotificationService
+  dependsOn: [auth, redis]
+  eligibility:
+    plans: [free, subscription]
+  defaultEnablement: optOut
+  valueMapping:
+    tenantName: tenant.name
+    replicaCount: plan.replicas
+    podDisruptionBudget: plan.pdb
+    podAntiAffinity: plan.pdb
+  readiness:
+    condition: Deployed
+  # Only this blueprint's pods may reach the platform SMTP server (decision 44).
+  platformEgress: [mail]
+  onboarding:
+    inviteAdmin: {path: /welcome, servicePort: 8443}

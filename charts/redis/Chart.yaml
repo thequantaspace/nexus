@@ -1,0 +1,8 @@
+# Copyright 2026 The Nexus Authors
+# SPDX-License-Identifier: Apache-2.0
+apiVersion: v2
+name: redis
+description: A tenant's Redis. One primary, optional asynchronous replicas, mutual TLS only.
+type: application
+version: 0.1.0
+appVersion: "8.12.2"

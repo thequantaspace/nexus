@@ -1,0 +1,25 @@
+# Copyright 2026 The Nexus Authors
+# SPDX-License-Identifier: Apache-2.0
+apiVersion: tlm.quantaspace.com/v1alpha1
+kind: ServiceBlueprint
+metadata:
+  name: messaging
+spec:
+  target:
+    apiVersion: nexus.quantaspace.com/v1alpha1
+    kind: MessagingService
+  dependsOn: [auth, workspace, postgres, redis]
+  eligibility:
+    plans: [free, subscription]
+  defaultEnablement: optOut
+  valueMapping:
+    tenantName: tenant.name
+    replicaCount: plan.replicas
+    autoscaling: plan.autoscaling
+    podDisruptionBudget: plan.pdb
+    podAntiAffinity: plan.pdb
+  readiness:
+    condition: Deployed
+  ingress:
+    - {path: /messages, pathType: Exact, servicePort: 8443}
+    - {path: '/channels/[^/]+/messages', pathType: RegularExpression, servicePort: 8443}

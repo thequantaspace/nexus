@@ -14,3 +14,7 @@ Nexus is a Slack-like team chat app built as a set of small services in Go, Pyth
 | video | Rust | [docs/video.md](docs/video.md) |
 
 The platform design lives in the [TLM architecture doc](https://github.com/thequantaspace/tlm-platform/blob/main/docs/architecture.md).
+
+## License
+
+Nexus is licensed under the Apache License 2.0. See [LICENSE](LICENSE).

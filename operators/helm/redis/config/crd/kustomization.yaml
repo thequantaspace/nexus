@@ -1,0 +1,4 @@
+# Copyright 2026 The Nexus Authors
+# SPDX-License-Identifier: Apache-2.0
+resources:
+  - bases/nexus.quantaspace.com_redisinstances.yaml

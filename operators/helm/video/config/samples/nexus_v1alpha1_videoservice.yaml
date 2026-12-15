@@ -1,0 +1,10 @@
+# Copyright 2026 The Nexus Authors
+# SPDX-License-Identifier: Apache-2.0
+# A free-plan VideoService. Apply it in the namespace tenant-t1.
+apiVersion: nexus.quantaspace.com/v1alpha1
+kind: VideoService
+metadata:
+  name: video-calls
+spec:
+  tenantName: t1
+  replicaCount: 1
