@@ -1,6 +1,6 @@
 # messaging chart
 
-We deploy the messaging stub service here. It serves the platform contract (mTLS on 8443, `/healthz`, `/readyz`, `/metrics` on 9090) and answers 501 on every business endpoint.
+We deploy the messaging service here: channel messages, kept in the tenant's Postgres (`pg-messaging-app`). It serves the platform contract (mTLS on 8443, `/healthz`, `/readyz`, `/metrics` on 9090) and verifies the caller's HS256 JWT on every business endpoint. See `docs/messaging.md`.
 
 Users don't install this chart by hand. The Helm operator from M5 installs it from the `messaging` blueprint. We install it directly only to verify it, for example with `make chart-test`.
 
@@ -9,7 +9,7 @@ Users don't install this chart by hand. The Helm operator from M5 installs it fr
 | What | Name |
 | --- | --- |
 | Blueprint, Deployment, Service, ServiceAccount | `messaging` |
-| Secrets mounted | `messaging-tls` (mounted read-only at `/etc/nexus/tls`; the platform issues it). |
+| Secrets mounted | `messaging-tls` (mounted read-only at `/etc/nexus/tls`; the platform issues it). `auth-jwt` and `pg-messaging-app` are read through secretKeyRefs; nothing in this chart creates them. |
 | Ports | `8443` (mTLS API), `9090` (metrics and health) |
 
 ## Values
@@ -22,9 +22,14 @@ Users don't install this chart by hand. The Helm operator from M5 installs it fr
 | `autoscaling.minReplicas` | `2` | HPA minimum. |
 | `autoscaling.maxReplicas` | `10` | HPA maximum. |
 | `autoscaling.targetCPUUtilizationPercentage` | `70` | HPA CPU target. |
-| `authUrl` | `https://auth:8443` | Base URL of the auth service. |
+| `jwtSecret.name` | `auth-jwt` | Secret holding the HS256 key auth signs tokens with (env `JWT_SECRET`, a required secretKeyRef). |
+| `jwtSecret.key` | `JWT_SECRET` | Key inside that Secret. |
+| `workspaceUrl` | `https://workspace:8443` | Base URL of the workspace service (env `WORKSPACE_URL`); messaging checks that a channel exists there. |
+| `internalClients` | `[search]` | Client certificate DNS SANs allowed on the internal `GET /messages/search` (env `INTERNAL_CLIENTS`, comma-joined). Empty allows nobody. |
+| `storeBackend` | `postgres` | `postgres` in a tenant; `memory` only for tests (env `STORE_BACKEND`). `memory` reads no database Secret. |
+| `postgres.secretName` | `pg-messaging-app` | The postgres chart's Secret for the `messaging` role. Its `host`, `port`, `database`, `username` and `password` keys become `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` and `DB_PASSWORD`. |
+| `postgres.sslMode` | `require` | `DB_SSLMODE`. Not `verify-full`: the only CA Secret CloudNativePG gives us also holds the CA key. |
 | `realtimeUrl` | `https://realtime-gateway:8443` | Base URL of the realtime-gateway. |
-| `notifyUrl` | `https://notification:8443` | Base URL of the notification service. |
 | `image.repository` | `nexus-messaging` | Image repository. |
 | `image.tag` | `""` | Image tag. Empty uses the chart `appVersion`. |
 | `image.pullPolicy` | `IfNotPresent` | Image pull policy. |

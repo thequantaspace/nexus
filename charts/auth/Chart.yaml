@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 apiVersion: v2
 name: auth
-description: The Nexus auth stub service. It serves the platform contract and returns 501 for every business endpoint.
+description: The Nexus auth service. It serves the platform contract, signs users in and issues the tenant's JWTs.
 type: application
 version: 0.1.0
 appVersion: "0.1.0"

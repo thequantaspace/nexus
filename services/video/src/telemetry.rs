@@ -23,7 +23,7 @@ use prometheus::{HistogramOpts, HistogramVec, IntCounterVec, Opts, Registry, Tex
 
 const BUCKETS: [f64; 10] = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0];
 
-/// The two metric families of the stub contract, on a registry that carries
+/// The two metric families of the service contract, on a registry that carries
 /// `tenant` as a const label on every series.
 #[derive(Clone)]
 pub struct Metrics {

@@ -204,8 +204,8 @@ def test_smtp_failure_is_502_and_releases_the_claim(client, mailer, telemetry, s
     assert email_counts(telemetry) == {"failed": 1.0, "sent": 1.0, "duplicate": 1.0}
 
 
-def test_notify_still_501(client):
-    assert client.post("/notify").status_code == 501
+def test_notify_is_gone(client):
+    assert client.post("/notify").status_code == 404
 
 
 # Caller check.

@@ -12,7 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Command messaging is the Nexus messaging stub: it honours the platform contract and answers 501 on every endpoint.
+// Command messaging is the Nexus messaging service: POST /messages, GET /channels/{id}/messages and
+// the internal GET /messages/search that the search service queries.
 package main
 
 import (
@@ -31,14 +32,20 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 
 	"github.com/thequantaspace/nexus/services/messaging/internal/config"
+	"github.com/thequantaspace/nexus/services/messaging/internal/jwt"
+	"github.com/thequantaspace/nexus/services/messaging/internal/peers"
 	"github.com/thequantaspace/nexus/services/messaging/internal/server"
+	"github.com/thequantaspace/nexus/services/messaging/internal/store"
+	"github.com/thequantaspace/nexus/services/messaging/internal/store/memory"
+	"github.com/thequantaspace/nexus/services/messaging/internal/store/postgres"
 	"github.com/thequantaspace/nexus/services/messaging/internal/telemetry"
 )
 
 const (
-	drainDelay    = 5 * time.Second
-	shutdownGrace = 10 * time.Second
-	flushGrace    = 3 * time.Second
+	storeOpenTimeout = 30 * time.Second
+	drainDelay       = 5 * time.Second
+	shutdownGrace    = 10 * time.Second
+	flushGrace       = 3 * time.Second
 )
 
 func main() {
@@ -66,6 +73,25 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	srv := server.New(config.Service, server.Routes, tel)
+	msgs, closeStore, err := openStore(cfg, srv)
+	if err != nil {
+		return err
+	}
+	defer closeStore()
+	clientTLS, err := server.LoadClientTLS(cfg.TLSDir)
+	if err != nil {
+		return err
+	}
+	client := peers.NewClient(clientTLS)
+	srv.MountMessages(&server.Messages{
+		Store:           msgs,
+		Channels:        &peers.Workspace{HTTP: client, URL: cfg.WorkspaceURL},
+		Publisher:       &peers.Realtime{HTTP: client, URL: cfg.RealtimeURL},
+		Verifier:        jwt.NewVerifier(cfg.JWTSecret, cfg.Tenant),
+		InternalClients: cfg.InternalClients,
+		Now:             time.Now,
+		Log:             log,
+	})
 
 	svcLn, err := net.Listen("tcp", ":"+strconv.Itoa(cfg.Port))
 	if err != nil {
@@ -110,4 +136,22 @@ func run(log *slog.Logger) error {
 	}
 	log.Info("stopped")
 	return nil
+}
+
+// openStore picks the MessageStore for STORE_BACKEND. The Postgres store also gates /readyz on a ping.
+func openStore(cfg config.Config, srv *server.Server) (store.MessageStore, func(), error) {
+	if cfg.StoreBackend == config.BackendMemory {
+		return memory.New(), func() {}, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), storeOpenTimeout)
+	defer cancel()
+	pg, err := postgres.Open(ctx, postgres.Options{
+		Host: cfg.DB.Host, Port: cfg.DB.Port, Database: cfg.DB.Name,
+		User: cfg.DB.User, Password: cfg.DB.Password, SSLMode: cfg.DB.SSLMode,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	srv.SetReadinessCheck(pg.Ping)
+	return pg, pg.Close, nil
 }

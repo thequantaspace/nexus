@@ -86,9 +86,6 @@ spec:
                     type: integer
                     minimum: 1
                     maximum: 100
-              authUrl:
-                type: string
-                format: uri
               maxParticipants:
                 type: integer
                 minimum: 2
@@ -105,6 +102,32 @@ spec:
                 properties:
                   enabled:
                     type: boolean
+              jwtSecret:
+                type: object
+                required:
+                - name
+                - key
+                properties:
+                  name:
+                    type: string
+                    minLength: 1
+                  key:
+                    type: string
+                    minLength: 1
+              storeBackend:
+                type: string
+                enum:
+                - redis
+                - memory
+              redis:
+                type: object
+                required:
+                - secretName
+                properties:
+                  secretName:
+                    type: string
+                    minLength: 1
+                    maxLength: 253
           status:
             type: object
             x-kubernetes-preserve-unknown-fields: true

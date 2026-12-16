@@ -36,6 +36,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/thequantaspace/nexus/services/auth/internal/accounts"
+	"github.com/thequantaspace/nexus/services/auth/internal/jwt"
 	"github.com/thequantaspace/nexus/services/auth/internal/store"
 )
 
@@ -44,6 +45,8 @@ const (
 	maxKeyLength   = 200
 	maxEmailLength = 254
 	maxNameLength  = 100
+	// maxPasswordInput bounds what we pass to bcrypt; longer passwords can't match anyway.
+	maxPasswordInput = 1024
 	// setupCSP allows inline styles and posting the form to ourselves, and nothing else. No page may
 	// frame ours, and a <base> tag can't redirect the form.
 	setupCSP = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
@@ -51,20 +54,70 @@ const (
 
 var roleName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,63}$`)
 
-// Accounts serves the admin bootstrap endpoints (docs/auth.md, onboarding contract v1).
+// Accounts serves the auth endpoints (docs/auth.md): the admin bootstrap (onboarding contract
+// v1), sign-in and token validation.
 type Accounts struct {
 	Service *accounts.Service
+	// Verifier checks the tokens Service signs, for GET /validate.
+	Verifier *jwt.Verifier
 	// InternalClients are the client certificate DNS names allowed on the internal endpoints.
 	InternalClients []string
 	Log             *slog.Logger
 }
 
-// MountAccounts implements POST /users, GET /users/status, GET /setup and POST /setup.
+// MountAccounts implements every auth route.
 func (s *Server) MountAccounts(a *Accounts) {
 	s.Handle(Route{"POST", "/users"}, a.internal(a.provision))
 	s.Handle(Route{"GET", "/users/status"}, a.internal(a.status))
 	s.Handle(Route{"GET", "/setup"}, a.setupForm)
 	s.Handle(Route{"POST", "/setup"}, a.completeSetup)
+	s.Handle(Route{"POST", "/login"}, a.login)
+	s.Handle(Route{"GET", "/validate"}, a.validate)
+}
+
+type loginResponse struct {
+	Token     string `json:"token"`
+	TokenType string `json:"tokenType"`
+	ExpiresAt string `json:"expiresAt"`
+}
+
+// login signs a user in. Unknown email, pending user and wrong password give the same 401.
+func (a *Accounts) login(w http.ResponseWriter, r *http.Request) {
+	const route = "/login"
+	w.Header().Set("Cache-Control", "no-store")
+	var in struct {
+		Email    string `json:"email"`
+		Password string `json:"password"`
+	}
+	if !decodeJSON(w, r, &in) || in.Email == "" || len(in.Email) > maxEmailLength || in.Password == "" ||
+		len(in.Password) > maxPasswordInput {
+		a.fail(w, r, route, http.StatusBadRequest, "invalid_request")
+		return
+	}
+	sess, err := a.Service.Login(r.Context(), in.Email, in.Password)
+	switch {
+	case err == nil:
+		a.outcome(r, route, "signed_in")
+		writeJSON(w, http.StatusOK, loginResponse{Token: sess.Token, TokenType: "Bearer", ExpiresAt: sess.ExpiresAt.Format(time.RFC3339)})
+	case errors.Is(err, accounts.ErrInvalidCredentials):
+		a.fail(w, r, route, http.StatusUnauthorized, "invalid_credentials")
+	case errors.Is(err, accounts.ErrBusy):
+		w.Header().Set("Retry-After", "1")
+		a.fail(w, r, route, http.StatusServiceUnavailable, "busy")
+	default:
+		a.Log.Error("store", "route", route, "error", err.Error())
+		a.fail(w, r, route, http.StatusServiceUnavailable, "unavailable")
+	}
+}
+
+// validate answers what a bearer token says. It is internal (unrouted) but needs no client
+// allow-list: the token is the credential, and the answer holds nothing its holder can't read.
+func (a *Accounts) validate(w http.ResponseWriter, r *http.Request) {
+	claims, ok := Authenticate(w, r, a.Verifier, a.Service.Now())
+	if !ok {
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"sub": claims.Sub, "role": claims.Role, "exp": claims.Exp})
 }
 
 // outcome records the result code on the request span and in the one log line per request.

@@ -28,7 +28,10 @@ use rustls::server::WebPkiClientVerifier;
 use serde_json::json;
 use tokio::signal::unix::{SignalKind, signal};
 use video::app::{self, AppState, SERVICE};
-use video::config::Config;
+use video::config::{Backend, Config};
+use video::jwt::Verifier;
+use video::resp;
+use video::rooms::{MemoryRooms, RedisRooms, RoomStore};
 use video::telemetry::{self, Metrics};
 
 const DRAIN: Duration = Duration::from_secs(5);
@@ -71,7 +74,27 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let tls = tls_config(&config.tls_dir)?;
     let provider = telemetry::otlp_provider(SERVICE, &config.tenant, &config.otlp_endpoint)?;
-    let state = AppState::new(Metrics::new(&config.tenant)?, provider.tracer(SERVICE));
+    // Redis connects lazily, so a Redis that is still starting only keeps /readyz at 503.
+    let store: Arc<dyn RoomStore> = match &config.backend {
+        Backend::Memory => Arc::new(MemoryRooms::default()),
+        Backend::Redis {
+            host,
+            port,
+            password,
+        } => Arc::new(RedisRooms::new(resp::Options {
+            host: host.clone(),
+            port: *port,
+            password: password.0.clone(),
+            tls_dir: config.tls_dir.clone(),
+        })),
+    };
+    let state = AppState::new(
+        Metrics::new(&config.tenant)?,
+        provider.tracer(SERVICE),
+        store,
+        Verifier::new(&config.jwt_secret.0, &config.tenant),
+        config.max_participants,
+    );
 
     let mut sigterm = signal(SignalKind::terminate())?;
     let mut sigint = signal(SignalKind::interrupt())?;

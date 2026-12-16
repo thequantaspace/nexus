@@ -29,6 +29,7 @@ OPERATORS = {
     "realtime-gateway": ("RealtimeGateway", "realtimegateways"),
     "notification": ("NotificationService", "notificationservices"),
     "video": ("VideoService", "videoservices"),
+    "search": ("SearchService", "searchservices"),
     "redis": ("RedisInstance", "redisinstances"),
     "postgres": ("PostgresInstance", "postgresinstances"),
 }

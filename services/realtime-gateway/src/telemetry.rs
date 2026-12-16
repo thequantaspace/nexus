@@ -19,17 +19,21 @@ use opentelemetry::KeyValue;
 use opentelemetry_otlp::{SpanExporter, WithExportConfig};
 use opentelemetry_sdk::Resource;
 use opentelemetry_sdk::trace::SdkTracerProvider;
-use prometheus::{HistogramOpts, HistogramVec, IntCounterVec, Opts, Registry, TextEncoder};
+use prometheus::{
+    HistogramOpts, HistogramVec, IntCounterVec, IntGauge, Opts, Registry, TextEncoder,
+};
 
 const BUCKETS: [f64; 10] = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0];
 
-/// The two metric families of the stub contract, on a registry that carries
+/// The service's metric families, on a registry that carries
 /// `tenant` as a const label on every series.
 #[derive(Clone)]
 pub struct Metrics {
     registry: Registry,
     pub requests: IntCounterVec,
     pub duration: HistogramVec,
+    /// Open WebSocket connections on this replica.
+    pub connections: IntGauge,
 }
 
 impl Metrics {
@@ -51,12 +55,18 @@ impl Metrics {
             .buckets(BUCKETS.to_vec()),
             &["method", "route"],
         )?;
+        let connections = IntGauge::new(
+            "nexus_realtime_connections",
+            "Open WebSocket connections on this replica.",
+        )?;
         registry.register(Box::new(requests.clone()))?;
         registry.register(Box::new(duration.clone()))?;
+        registry.register(Box::new(connections.clone()))?;
         Ok(Self {
             registry,
             requests,
             duration,
+            connections,
         })
     }
 
@@ -93,4 +103,13 @@ pub fn otlp_provider(
         .with_batch_exporter(exporter)
         .with_resource(resource(service, tenant))
         .build())
+}
+
+/// One JSON log line on stdout. Callers never pass tokens, passwords or message text.
+pub fn log(level: &str, msg: &str, fields: serde_json::Value) {
+    let mut line = serde_json::json!({"level": level, "msg": msg});
+    if let (Some(line), Some(fields)) = (line.as_object_mut(), fields.as_object()) {
+        line.extend(fields.clone());
+    }
+    println!("{line}");
 }

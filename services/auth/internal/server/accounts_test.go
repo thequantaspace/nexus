@@ -40,6 +40,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/thequantaspace/nexus/services/auth/internal/accounts"
+	"github.com/thequantaspace/nexus/services/auth/internal/jwt"
 	"github.com/thequantaspace/nexus/services/auth/internal/server"
 	"github.com/thequantaspace/nexus/services/auth/internal/store/memory"
 	"github.com/thequantaspace/nexus/services/auth/internal/telemetry"
@@ -52,6 +53,7 @@ const (
 	last     = "Doeuniquelast"
 	password = "correct horse battery staple"
 	key      = "tlm-admin-0b4a1c2e-1111-4222-8333-944455556666"
+	secret   = "unit-test-jwt-secret-for-auth-only"
 )
 
 type clock struct {
@@ -82,7 +84,9 @@ func newHarness(t *testing.T) *harness {
 	c := &clock{now: time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)}
 	hashing := accounts.NewHashing()
 	s.MountAccounts(&server.Accounts{
-		Service:         &accounts.Service{Store: memory.New(), TokenTTL: 72 * time.Hour, BcryptCost: bcrypt.MinCost, Now: c.Now, Hashing: hashing},
+		Service: &accounts.Service{Store: memory.New(), TokenTTL: 72 * time.Hour, BcryptCost: bcrypt.MinCost, Now: c.Now,
+			Hashing: hashing, JWTSecret: []byte(secret), Tenant: "t1", JWTTTL: time.Hour},
+		Verifier:        jwt.NewVerifier(secret, "t1"),
 		InternalClients: []string{operator},
 		Log:             slog.New(slog.NewJSONHandler(logs, nil)),
 	})
@@ -393,6 +397,11 @@ func TestNoPersonalDataOrSecretsInLogsOrSpans(t *testing.T) {
 	h.setupJSON(tok, "short")
 	h.setupJSON(tok, password)
 	h.setupJSON(tok, password)
+	jwtText := h.loginToken(t, email, password)
+	h.login(email, "wrong password!")
+	h.login("nobody@example.com", password)
+	h.validate(jwtText)
+	h.validate(jwtText + "x")
 	_ = h.tel.Provider.ForceFlush(t.Context())
 
 	var spanText strings.Builder
@@ -406,7 +415,10 @@ func TestNoPersonalDataOrSecretsInLogsOrSpans(t *testing.T) {
 	if !strings.Contains(logs, `"outcome":"created"`) || !strings.Contains(spanText.String(), "outcome created") {
 		t.Fatalf("outcomes missing:\nlogs %s\nspans %s", logs, spanText.String())
 	}
-	for _, secret := range []string{email, "other@example.com", first, last, tok, password, "Admin"} {
+	if !strings.Contains(spanText.String(), "auth_outcome ok") || !strings.Contains(logs, `"outcome":"signed_in"`) {
+		t.Fatalf("login outcomes missing:\nlogs %s\nspans %s", logs, spanText.String())
+	}
+	for _, secret := range []string{email, "other@example.com", "nobody@example.com", first, last, tok, password, "wrong password!", "Admin", jwtText[:30], "eyJ"} {
 		if strings.Contains(logs, secret) || strings.Contains(spanText.String(), secret) {
 			t.Errorf("%q leaked into logs or spans", secret)
 		}
@@ -449,5 +461,124 @@ func TestReadinessCheck(t *testing.T) {
 	down.Store(true)
 	if c := do(s.AdminHandler(), "GET", "/readyz").Code; c != 503 {
 		t.Fatalf("database down = %d", c)
+	}
+}
+
+func (h *harness) login(mail, pw string) *httptest.ResponseRecorder {
+	b, _ := json.Marshal(map[string]string{"email": mail, "password": pw})
+	r := httptest.NewRequest("POST", "/login", bytes.NewReader(b))
+	r.Header.Set("Content-Type", "application/json")
+	return h.do(withSAN(r, "tlm-gateway"))
+}
+
+func (h *harness) validate(token string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest("GET", "/validate", nil)
+	if token != "" {
+		r.Header.Set("Authorization", "Bearer "+token)
+	}
+	return h.do(r)
+}
+
+// activate provisions the admin and completes setup with password.
+func (h *harness) activate(t *testing.T) {
+	t.Helper()
+	tok := decode(t, h.provision(operator, key, provisionBody(email, false))).SetupToken
+	expect(t, h.setupJSON(tok, password), 200, `{"state":"active"}`)
+}
+
+func (h *harness) loginToken(t *testing.T, mail, pw string) string {
+	t.Helper()
+	rec := h.login(mail, pw)
+	var body struct{ Token, TokenType, ExpiresAt string }
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &body) != nil || body.TokenType != "Bearer" {
+		t.Fatalf("login: %d %s", rec.Code, rec.Body)
+	}
+	return body.Token
+}
+
+func TestLoginIssuesATokenEveryServiceAccepts(t *testing.T) {
+	h := newHarness(t)
+	h.activate(t)
+	rec := h.login("Admin@Example.com", password)
+	var body struct{ Token, TokenType, ExpiresAt string }
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || rec.Code != 200 {
+		t.Fatalf("login: %d %s", rec.Code, rec.Body)
+	}
+	if body.TokenType != "Bearer" || body.ExpiresAt != "2026-12-01T13:00:00Z" || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("login response %+v, cache %q", body, rec.Header().Get("Cache-Control"))
+	}
+	c, err := jwt.NewVerifier(secret, "t1").Verify(body.Token, h.clock.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Iss != "nexus-auth" || c.Aud != "nexus" || c.Tenant != "t1" || c.Role != "workspace-admin" || c.Sub == "" || c.Exp-c.Iat != 3600 {
+		t.Fatalf("claims %+v", c)
+	}
+	payload, _ := json.Marshal(c)
+	if strings.Contains(string(payload), "example.com") || strings.Contains(string(payload), first) {
+		t.Fatalf("claims carry personal data: %s", payload)
+	}
+	expect(t, h.validate(body.Token), 200, fmt.Sprintf(`{"exp":%d,"role":"workspace-admin","sub":"%s"}`, c.Exp, c.Sub))
+}
+
+func TestLoginRefusalsLookAlike(t *testing.T) {
+	h := newHarness(t)
+	h.provision(operator, key, provisionBody(email, false)) // pending: no password yet
+	pending := h.login(email, password)
+	h2 := newHarness(t)
+	h2.activate(t)
+	for name, rec := range map[string]*httptest.ResponseRecorder{
+		"pending":        pending,
+		"unknown email":  h2.login("nobody@example.com", password),
+		"wrong password": h2.login(email, password+"x"),
+		"too long":       h2.login(email, strings.Repeat("p", 100)),
+	} {
+		if rec.Code != 401 || strings.TrimSpace(rec.Body.String()) != `{"error":"invalid_credentials"}` {
+			t.Errorf("%s: %d %s", name, rec.Code, rec.Body)
+		}
+	}
+	for _, body := range []string{"", "{", `{"email":"","password":"x"}`, `{"email":"a@example.com"}`, `{"email":"a@example.com","password":"x"} {}`} {
+		r := httptest.NewRequest("POST", "/login", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		expect(t, h2.do(r), 400, `{"error":"invalid_request"}`)
+	}
+}
+
+func TestLoginBusySharesTheHashingSlots(t *testing.T) {
+	h := newHarness(t)
+	h.activate(t)
+	h.hashing <- struct{}{}
+	h.hashing <- struct{}{}
+	rec := h.login(email, password)
+	if rec.Code != 503 || rec.Header().Get("Retry-After") != "1" {
+		t.Fatalf("busy login: %d %s", rec.Code, rec.Body)
+	}
+	<-h.hashing
+	<-h.hashing
+	h.loginToken(t, email, password)
+	if len(h.hashing) != 0 {
+		t.Fatalf("login leaked a hashing slot: %d held", len(h.hashing))
+	}
+}
+
+func TestValidateRefusesBadTokens(t *testing.T) {
+	h := newHarness(t)
+	h.activate(t)
+	good := h.loginToken(t, email, password)
+	other := jwt.Sign([]byte(secret), jwt.Claims{Iss: jwt.Issuer, Aud: jwt.Audience, Sub: "u", Tenant: "t2", Role: "member",
+		Iat: h.clock.Now().Unix(), Exp: h.clock.Now().Add(time.Hour).Unix()})
+	for name, tok := range map[string]string{"none": "", "garbage": "x.y.z", "other tenant": other, "bad signature": good[:len(good)-2] + "AA"} {
+		rec := h.validate(tok)
+		if rec.Code != 401 || rec.Header().Get("WWW-Authenticate") != "Bearer" || strings.TrimSpace(rec.Body.String()) != `{"error":"unauthorized"}` {
+			t.Errorf("%s: %d %s", name, rec.Code, rec.Body)
+		}
+	}
+	h.clock.Add(time.Hour + 30*time.Second)
+	if c := h.validate(good).Code; c != 200 {
+		t.Fatalf("within leeway: %d", c)
+	}
+	h.clock.Add(time.Second)
+	if c := h.validate(good).Code; c != 401 {
+		t.Fatalf("expired: %d", c)
 	}
 }

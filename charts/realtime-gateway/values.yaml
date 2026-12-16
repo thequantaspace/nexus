@@ -12,7 +12,6 @@ autoscaling:
   minReplicas: 2
   maxReplicas: 10
   targetCPUUtilizationPercentage: 70
-authUrl: https://auth:8443
 # The route belongs to the tenant operator (M6) and the mechanism is unsettled (decision 14).
 # We carry these values because the service doc lists them, and nothing renders them in M4.
 websocket:
@@ -20,6 +19,22 @@ websocket:
     request: "0s"
     backendRequest: "0s"
 
+# The tenant operator creates this Secret from auth's generatedSecrets before it creates the AuthService.
+# Every service verifies the HS256 JWT that auth signs with it. The reference isn't optional: the
+# blueprint depends on auth, so the Secret exists before this pod starts.
+jwtSecret:
+  name: auth-jwt
+  key: JWT_SECRET
+# Client certificate DNS SANs allowed on the internal POST /publish. Empty allows nobody.
+internalClients:
+  - messaging
+# Where the pub/sub events live: redis in a tenant, memory only for tests (STORE_BACKEND).
+storeBackend: redis
+# The redis chart's credentials Secret. Its host, port and password keys become REDIS_HOST, REDIS_PORT
+# and REDIS_PASSWORD. Redis serves TLS only and requires a client certificate, so we connect with this
+# pod's own TLS certificate, which chains to the same tenant CA.
+redis:
+  secretName: redis-auth
 podDisruptionBudget:
   enabled: false
   minAvailable: 1

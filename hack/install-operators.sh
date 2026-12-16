@@ -13,10 +13,10 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Builds the six service images and the eight operator images, loads them into the kind cluster
-# and installs the operators in the namespace nexus-system. It also grants the TLM tenant operator the eight
+# Builds the seven service images and the nine operator images, loads them into the kind cluster
+# and installs the operators in the namespace nexus-system. It also grants the TLM tenant operator the nine
 # Nexus kinds (deploy/tlm/tenant-operator-rbac.yaml), since TLM itself knows no app kinds.
-# Usage: hack/install-operators.sh [name ...]   (default: all eight; names are chart names)
+# Usage: hack/install-operators.sh [name ...]   (default: all nine; names are chart names)
 # Safe to rerun: content tags mean an unchanged build loads nothing and rolls nothing.
 # Env: CLUSTER_NAME (tlm), DOCKER_BUILD_NETWORK (host), WAIT_TIMEOUT (300s).
 set -euo pipefail
@@ -24,7 +24,7 @@ set -euo pipefail
 CLUSTER_NAME="${CLUSTER_NAME:-tlm}"
 DOCKER_BUILD_NETWORK="${DOCKER_BUILD_NETWORK:-host}"
 WAIT_TIMEOUT="${WAIT_TIMEOUT:-300s}"
-SERVICES=(auth workspace messaging realtime-gateway notification video)
+SERVICES=(auth workspace messaging realtime-gateway notification video search)
 ALL=("${SERVICES[@]}" redis postgres)
 CONTEXT="kind-${CLUSTER_NAME}"
 

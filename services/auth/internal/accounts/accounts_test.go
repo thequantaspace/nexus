@@ -16,14 +16,17 @@ package accounts_test
 
 import (
 	"context"
+	"errors"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/thequantaspace/nexus/services/auth/internal/accounts"
 	"github.com/thequantaspace/nexus/services/auth/internal/store"
 	"github.com/thequantaspace/nexus/services/auth/internal/store/memory"
+	"golang.org/x/crypto/bcrypt"
 )
 
 func TestPasswordPolicy(t *testing.T) {
@@ -86,5 +89,24 @@ func TestPanickingHashReleasesTheSlot(t *testing.T) {
 	s.Hash = nil
 	if err := s.CompleteSetup(context.Background(), p.Token.Value, "correct horse battery staple"); err != nil {
 		t.Fatalf("setup after the panics: %v", err)
+	}
+}
+
+// The dummy hash for unknown emails is made once at startup, so a login never pays for it.
+func TestDummyHashIsPreparedAtStartup(t *testing.T) {
+	var hashes atomic.Int32
+	s := &accounts.Service{Store: memory.New(), TokenTTL: time.Hour, BcryptCost: 4, Now: time.Now, Hashing: accounts.NewHashing(),
+		Hash: func(p []byte, cost int) ([]byte, error) { hashes.Add(1); return bcrypt.GenerateFromPassword(p, cost) }}
+	s.PrepareDummyHash()
+	if got := hashes.Load(); got != 1 {
+		t.Fatalf("PrepareDummyHash made %d hashes, want 1", got)
+	}
+	for range 2 {
+		if _, err := s.Login(context.Background(), "nobody@example.com", "correct horse battery staple"); !errors.Is(err, accounts.ErrInvalidCredentials) {
+			t.Fatalf("login for an unknown email: %v, want ErrInvalidCredentials", err)
+		}
+	}
+	if got := hashes.Load(); got != 1 {
+		t.Fatalf("logins made %d more hashes, want 0", got-1)
 	}
 }

@@ -1,7 +1,7 @@
 [project]
 name = "notification"
 version = "0.1.0"
-description = "Nexus notification service (stub)"
+description = "Nexus notification service"
 requires-python = ">=3.14,<3.15"
 license = "Apache-2.0"
 dependencies = [

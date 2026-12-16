@@ -14,8 +14,10 @@
 
 package server
 
-// Routes are the messaging endpoints from docs/messaging.md.
+// Routes are the messaging endpoints from docs/messaging.md. GET /messages/search is internal: the
+// tenant HTTPRoute doesn't route it, and only INTERNAL_CLIENTS may call it.
 var Routes = []Route{
 	{"POST", "/messages"},
 	{"GET", "/channels/{id}/messages"},
+	{"GET", "/messages/search"},
 }

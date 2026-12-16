@@ -20,14 +20,40 @@ pub const DEFAULT_ADMIN_PORT: u16 = 9090;
 pub const DEFAULT_TLS_DIR: &str = "/etc/nexus/tls";
 pub const DEFAULT_OTLP_ENDPOINT: &str = "http://otel-collector:4318";
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Where events go between replicas: in-process only, or the tenant's Redis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Backend {
+    Memory,
+    Redis,
+}
+
+/// The Redis connection, from the Secret `redis-auth`. Used only with the redis backend.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Redis {
+    pub host: String,
+    pub port: u16,
+    pub password: String,
+}
+
+#[derive(Clone, PartialEq, Eq)]
 pub struct Config {
     pub tenant: String,
     pub port: u16,
     pub admin_port: u16,
     pub tls_dir: PathBuf,
     pub otlp_endpoint: String,
-    pub auth_url: Option<String>,
+    /// Never logged or printed.
+    pub jwt_secret: String,
+    pub backend: Backend,
+    pub redis: Option<Redis>,
+    /// Client certificate DNS names allowed on POST /publish.
+    pub internal_clients: Vec<String>,
+}
+
+impl fmt::Debug for Config {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.log_line())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,13 +89,44 @@ impl Config {
         let tenant = get("TENANT_NAME").ok_or_else(|| err("TENANT_NAME", "required"))?;
         validate_tenant(&tenant)?;
 
-        let auth_url = get("AUTH_URL");
-        if let Some(url) = &auth_url {
-            validate_url("AUTH_URL", url)?;
-        }
         let otlp_endpoint =
             get("OTEL_EXPORTER_OTLP_ENDPOINT").unwrap_or_else(|| DEFAULT_OTLP_ENDPOINT.to_owned());
         validate_url("OTEL_EXPORTER_OTLP_ENDPOINT", &otlp_endpoint)?;
+        let jwt_secret = get("JWT_SECRET").ok_or_else(|| err("JWT_SECRET", "required"))?;
+
+        let backend = match get("STORE_BACKEND").as_deref() {
+            None | Some("memory") => Backend::Memory,
+            Some("redis") => Backend::Redis,
+            Some(other) => {
+                return Err(err(
+                    "STORE_BACKEND",
+                    format!("{other:?} is not memory or redis"),
+                ));
+            }
+        };
+        let redis = match backend {
+            Backend::Memory => None,
+            Backend::Redis => Some(Redis {
+                host: get("REDIS_HOST").ok_or_else(|| err("REDIS_HOST", "required with redis"))?,
+                port: port(&get, "REDIS_PORT", 6379)?,
+                password: get("REDIS_PASSWORD")
+                    .ok_or_else(|| err("REDIS_PASSWORD", "required with redis"))?,
+            }),
+        };
+        let mut internal_clients = Vec::new();
+        for name in get("INTERNAL_CLIENTS").unwrap_or_default().split(',') {
+            let name = name.trim();
+            if name.is_empty() {
+                continue;
+            }
+            if !dns_name(name) {
+                return Err(err(
+                    "INTERNAL_CLIENTS",
+                    format!("{name:?} is not a DNS name"),
+                ));
+            }
+            internal_clients.push(name.to_owned());
+        }
 
         Ok(Self {
             tenant,
@@ -79,7 +136,10 @@ impl Config {
                 .unwrap_or_else(|| DEFAULT_TLS_DIR.to_owned())
                 .into(),
             otlp_endpoint,
-            auth_url,
+            jwt_secret,
+            backend,
+            redis,
+            internal_clients,
         })
     }
 
@@ -93,7 +153,10 @@ impl Config {
             "admin_port": self.admin_port,
             "tls_dir": self.tls_dir,
             "otel_exporter_otlp_endpoint": self.otlp_endpoint,
-            "auth_url": self.auth_url,
+            "jwt_secret": "set",
+            "store_backend": format!("{:?}", self.backend).to_lowercase(),
+            "redis": self.redis.as_ref().map(|r| serde_json::json!({"host": r.host, "port": r.port, "password": "set"})),
+            "internal_clients": self.internal_clients,
         })
         .to_string()
     }
@@ -138,4 +201,17 @@ fn validate_url(var: &'static str, url: &str) -> Result<(), ConfigError> {
         Some(h) if !h.is_empty() && !h.starts_with('/') => Ok(()),
         _ => Err(err(var, format!("{url:?} is not an http(s) URL"))),
     }
+}
+
+fn dns_name(name: &str) -> bool {
+    name.len() <= 253
+        && name.split('.').all(|label| {
+            let b = label.as_bytes();
+            let alnum = |c: u8| c.is_ascii_lowercase() || c.is_ascii_digit();
+            !b.is_empty()
+                && b.len() <= 63
+                && alnum(b[0])
+                && alnum(b[b.len() - 1])
+                && b.iter().all(|&c| alnum(c) || c == b'-')
+        })
 }

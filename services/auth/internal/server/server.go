@@ -54,7 +54,8 @@ type Server struct {
 	handlers map[Route]http.HandlerFunc
 }
 
-// New returns a Server that is not ready until SetReady(true). Routes without a handler answer 501.
+// New returns a Server that is not ready until SetReady(true). Every route needs a handler (Handle)
+// before ServiceHandler is called.
 func New(service string, routes []Route, tel *telemetry.Telemetry) *Server {
 	return &Server{service: service, routes: routes, tel: tel, handlers: map[Route]http.HandlerFunc{}}
 }
@@ -94,11 +95,8 @@ func (s *Server) readiness(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ready"})
 }
 
-func (s *Server) notImplemented(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "not implemented", "service": s.service})
-}
-
-// ServiceHandler is the mTLS port: the doc routes plus health and readiness, instrumented.
+// ServiceHandler is the mTLS port: the doc routes plus health and readiness, instrumented. It
+// panics when a doc route has no handler, so a missing endpoint fails at startup, not per request.
 func (s *Server) ServiceHandler() http.Handler {
 	mux := http.NewServeMux()
 	// paths holds each template once, without a method, so a 405 can still name its route.
@@ -116,7 +114,7 @@ func (s *Server) ServiceHandler() http.Handler {
 	for _, r := range s.routes {
 		h, ok := s.handlers[r]
 		if !ok {
-			h = s.notImplemented
+			panic("server: no handler for " + r.Method + " " + r.Path)
 		}
 		register(r.Method, r.Path, h)
 	}
@@ -146,6 +144,7 @@ func (s *Server) instrument(next http.Handler, paths *http.ServeMux) http.Handle
 	prop := propagation.TraceContext{}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
+		w.Header().Set(ServiceHeader, s.service)
 		ctx := prop.Extract(r.Context(), propagation.HeaderCarrier(r.Header))
 		ctx, span := s.tel.Tracer.Start(ctx, r.Method, trace.WithSpanKind(trace.SpanKindServer))
 		defer span.End()

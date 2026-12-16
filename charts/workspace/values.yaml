@@ -12,7 +12,19 @@ autoscaling:
   minReplicas: 2
   maxReplicas: 10
   targetCPUUtilizationPercentage: 70
-authUrl: https://auth:8443
+# The tenant operator creates this Secret from auth's generatedSecrets before it creates the AuthService.
+# Every service verifies the HS256 JWT that auth signs with it. The reference isn't optional: the
+# blueprint depends on auth, so the Secret exists before this pod starts.
+jwtSecret:
+  name: auth-jwt
+  key: JWT_SECRET
+# Where channels and members live: postgres in a tenant, memory only for tests (STORE_BACKEND).
+storeBackend: postgres
+# The tenant's Postgres connection, from the Secret CloudNativePG creates for the workspace role. sslmode is
+# require, not verify-full, for the same reason as auth: the only CA Secret also holds the CA key.
+postgres:
+  secretName: pg-workspace-app
+  sslMode: require
 podDisruptionBudget:
   enabled: false
   minAvailable: 1

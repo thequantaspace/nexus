@@ -86,13 +86,7 @@ spec:
                     type: integer
                     minimum: 1
                     maximum: 100
-              authUrl:
-                type: string
-                format: uri
               realtimeUrl:
-                type: string
-                format: uri
-              notifyUrl:
                 type: string
                 format: uri
               podDisruptionBudget:
@@ -108,6 +102,48 @@ spec:
                 properties:
                   enabled:
                     type: boolean
+              jwtSecret:
+                type: object
+                required:
+                - name
+                - key
+                properties:
+                  name:
+                    type: string
+                    minLength: 1
+                  key:
+                    type: string
+                    minLength: 1
+              workspaceUrl:
+                type: string
+                format: uri
+              internalClients:
+                type: array
+                items:
+                  type: string
+                  pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
+                  maxLength: 253
+              storeBackend:
+                type: string
+                enum:
+                - postgres
+                - memory
+              postgres:
+                type: object
+                required:
+                - secretName
+                - sslMode
+                properties:
+                  secretName:
+                    type: string
+                    minLength: 1
+                    maxLength: 253
+                  sslMode:
+                    type: string
+                    enum:
+                    - require
+                    - verify-ca
+                    - verify-full
           status:
             type: object
             x-kubernetes-preserve-unknown-fields: true

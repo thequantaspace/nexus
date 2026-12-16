@@ -46,7 +46,7 @@ func TestDefaults(t *testing.T) {
 	}
 	if c.Port != 8443 || c.AdminPort != 9090 || c.TLSDir != "/etc/nexus/tls" ||
 		c.OTLPEndpoint != "http://otel-collector:4318" || c.StoreBackend != BackendMemory ||
-		c.SetupTokenTTL != 72*time.Hour || c.BcryptCost != 10 || len(c.InternalClients) != 0 {
+		c.SetupTokenTTL != 72*time.Hour || c.JWTTTL != time.Hour || c.BcryptCost != 10 || len(c.InternalClients) != 0 {
 		t.Fatalf("unexpected defaults: %+v", c)
 	}
 }
@@ -110,6 +110,18 @@ func TestJWTSecretIsRequired(t *testing.T) {
 		}
 		if _, err := Parse(env(m)); err == nil || err.Error() != "JWT_SECRET must be set" {
 			t.Errorf("JWT_SECRET %s: err = %v", v, err)
+		}
+	}
+}
+
+func TestJWTTTLBounds(t *testing.T) {
+	for v, ok := range map[string]bool{"5m": true, "24h": true, "90m": true, "4m59s": false, "25h": false, "1": false} {
+		c, err := Parse(env(with("JWT_TTL", v)))
+		if (err == nil) != ok {
+			t.Errorf("JWT_TTL=%s: err = %v", v, err)
+		}
+		if ok && c.JWTTTL.String() != c.LogFields()["jwt_ttl"] {
+			t.Errorf("JWT_TTL=%s not logged", v)
 		}
 	}
 }

@@ -14,7 +14,7 @@
 # limitations under the License.
 
 # Builds the Nexus service images and loads them into the kind cluster.
-# Usage: hack/build-images.sh [name ...]      (default: all six; names are chart names, e.g. video)
+# Usage: hack/build-images.sh [name ...]      (default: all seven; names are chart names, e.g. video)
 # stdout: one line per service, "<name> nexus-<name>:<tag>". Logs go to stderr.
 # The tag is the first 12 hex digits of the image ID, so an unchanged build loads nothing.
 # Safe to rerun. Env: CLUSTER_NAME (tlm), DOCKER_BUILD_NETWORK (host), KIND_LOAD (1).
@@ -24,7 +24,7 @@ CLUSTER_NAME="${CLUSTER_NAME:-tlm}"
 # Default host: the Docker bridge resolver on this VM refuses Go's DNS queries, so module downloads fail on the bridge.
 DOCKER_BUILD_NETWORK="${DOCKER_BUILD_NETWORK:-host}"
 KIND_LOAD="${KIND_LOAD:-1}"
-ALL=(auth workspace messaging realtime-gateway notification video)
+ALL=(auth workspace messaging realtime-gateway notification video search)
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 

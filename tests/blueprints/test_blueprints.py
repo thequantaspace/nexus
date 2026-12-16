@@ -11,6 +11,9 @@ from conftest import ROOT, dry_run
 from resolver import load, load_blueprints
 
 FILES = sorted((ROOT / "blueprints").glob("*.yaml"))
+# Optional blueprints live in blueprints/extra/: `make install-blueprints` and the TLM contract fixtures
+# glob blueprints/*.yaml only, so the default catalog stays at the eight in EXPECTED.
+SEARCH = ROOT / "blueprints" / "extra" / "search.yaml"
 EXPECTED = {"postgres", "redis", "auth", "workspace", "messaging", "realtime-gateway", "notification", "video-calls"}
 SERVICES = EXPECTED - {"postgres", "redis"}
 
@@ -156,3 +159,37 @@ def test_dependency_graph_is_acyclic_and_known():
 def test_no_secret_material():
     for p in FILES:
         assert not re.search(r"BEGIN|password:", p.read_text())
+
+
+# Milestone 10: the optional search blueprint. It is not part of the default catalog.
+def search_doc() -> dict:
+    return yaml.safe_load(SEARCH.read_text())
+
+
+def test_extra_holds_only_search_and_stays_out_of_the_catalog():
+    assert SEARCH.is_file() and SEARCH.parent.name == "extra"
+    assert "search" not in load_blueprints()
+
+
+def test_search_server_dry_run_accepts(blueprint_crd, operator_crds):
+    r = dry_run(search_doc())
+    assert r.returncode == 0, r.stderr
+
+
+def test_search_header_and_name():
+    assert SEARCH.read_text().startswith("# Copyright 2026 The Nexus Authors\n# SPDX-License-Identifier: Apache-2.0\n")
+    assert search_doc()["metadata"]["name"] == SEARCH.stem
+
+
+def test_search_matches_the_brief():
+    spec = search_doc()["spec"]
+    assert spec["target"] == {"apiVersion": "nexus.quantaspace.com/v1alpha1", "kind": "SearchService"}
+    # Decision 79: auth for the auth-jwt key, messaging for the query.
+    assert spec["dependsOn"] == ["auth", "messaging"] and set(spec["dependsOn"]) <= set(load_blueprints())
+    assert spec["eligibility"] == {"plans": ["free", "subscription"]} and spec["defaultEnablement"] == "optOut"
+    assert spec["valueMapping"] == load_blueprints()["messaging"]["spec"]["valueMapping"]
+    assert spec["readiness"] == {"condition": "Deployed"}
+    # D33: one Exact route.
+    assert spec["ingress"] == [{"path": "/search", "pathType": "Exact", "servicePort": 8443}]
+    assert not {"onboarding", "generatedSecrets", "platformEgress"} & set(spec)
+    assert not re.search(r"BEGIN|password:", SEARCH.read_text())

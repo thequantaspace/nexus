@@ -6,9 +6,10 @@ Sends email alerts for mentions and DMs, plus the workspace admin's welcome emai
 
 ## Endpoints
 
-- `POST /notify` is internal. The messaging service calls it. Not built yet: it answers 501.
 - `POST /welcome` is internal. The operator calls it during bootstrap.
 - `/healthz` and `/readyz`
+
+We removed `POST /notify` in milestone 10 (owner default QA3): mention and DM email is out of scope, so the route now answers `404 not_found`. Every answer on 8443, the 404s and 405s included, carries `X-Nexus-Service: notification`, and errors are `{"error":"<code>"}`.
 
 ## Welcome email
 

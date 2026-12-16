@@ -44,8 +44,9 @@ type Config struct {
 	AdminPort    int
 	TLSDir       string
 	OTLPEndpoint string
-	// JWTSecret is never logged. M8 only requires it to be present; no endpoint signs with it yet.
+	// JWTSecret signs the session tokens. It is never logged.
 	JWTSecret       string
+	JWTTTL          time.Duration
 	StoreBackend    string
 	SetupTokenTTL   time.Duration
 	InternalClients []string
@@ -64,6 +65,8 @@ const (
 	MinBcryptCost    = 10
 	MaxBcryptCost    = 14
 	MaxSetupTokenTTL = 30 * 24 * time.Hour
+	MinJWTTTL        = 5 * time.Minute
+	MaxJWTTTL        = 24 * time.Hour
 )
 
 var sslModes = map[string]bool{"disable": true, "require": true, "verify-ca": true, "verify-full": true}
@@ -96,6 +99,9 @@ func Parse(lookup func(string) (string, bool)) (Config, error) {
 	}
 	if c.JWTSecret = get("JWT_SECRET", ""); c.JWTSecret == "" {
 		return Config{}, fmt.Errorf("JWT_SECRET must be set")
+	}
+	if c.JWTTTL, err = time.ParseDuration(get("JWT_TTL", "1h")); err != nil || c.JWTTTL < MinJWTTTL || c.JWTTTL > MaxJWTTTL {
+		return Config{}, fmt.Errorf("JWT_TTL must be a Go duration between 5m and 24h, got %q", get("JWT_TTL", ""))
 	}
 	if c.SetupTokenTTL, err = time.ParseDuration(get("SETUP_TOKEN_TTL", "72h")); err != nil ||
 		c.SetupTokenTTL < time.Minute || c.SetupTokenTTL > MaxSetupTokenTTL {
@@ -162,7 +168,7 @@ func httpURL(s, name string) error {
 func (c Config) LogFields() map[string]any {
 	f := map[string]any{
 		"service": Service, "tenant": c.Tenant, "port": c.Port, "admin_port": c.AdminPort,
-		"tls_dir": c.TLSDir, "otlp_endpoint": c.OTLPEndpoint, "jwt_secret": "set", "jwt_key_loaded": true,
+		"tls_dir": c.TLSDir, "otlp_endpoint": c.OTLPEndpoint, "jwt_secret": "set", "jwt_key_loaded": true, "jwt_ttl": c.JWTTTL.String(),
 		"store_backend": c.StoreBackend, "setup_token_ttl": c.SetupTokenTTL.String(),
 		"internal_clients": c.InternalClients, "bcrypt_cost": c.BcryptCost,
 	}

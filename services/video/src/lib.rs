@@ -14,4 +14,7 @@
 
 pub mod app;
 pub mod config;
+pub mod jwt;
+pub mod resp;
+pub mod rooms;
 pub mod telemetry;

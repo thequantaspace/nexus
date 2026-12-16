@@ -34,12 +34,17 @@ KIND_OF = {
     "realtime-gateway": ("RealtimeGateway", "realtimegateways"),
     "notification": ("NotificationService", "notificationservices"),
     "video-calls": ("VideoService", "videoservices"),
+    "search": ("SearchService", "searchservices"),
     "redis": ("RedisInstance", "redisinstances"),
     "postgres": ("PostgresInstance", "postgresinstances"),
 }
-BLUEPRINTS = list(KIND_OF)
+# Optional blueprints live in blueprints/extra/ and are registered on demand (milestone 10), so the suite
+# never expects them in the cluster. Their operators and kinds are installed and tested like the rest.
+EXTRA = {"search"}
+# The default catalog: what `make install-blueprints` registers and what a tenant-shaped run deploys.
+BLUEPRINTS = [b for b in KIND_OF if b not in EXTRA]
 SERVICES = [b for b in BLUEPRINTS if b not in ("redis", "postgres")]
-OPERATORS = {b: f"nexus-{'video' if b == 'video-calls' else b}-operator" for b in BLUEPRINTS}
+OPERATORS = {b: f"nexus-{'video' if b == 'video-calls' else b}-operator" for b in KIND_OF}
 # Hook Secrets that survive uninstall, per kind.
 HOOK_SECRETS = {"redis": ["redis-auth"], "postgres": ["pg-auth-app", "pg-workspace-app", "pg-messaging-app"]}
 
@@ -161,6 +166,11 @@ def golden(bp: str, fixture: str, tenant: str) -> dict:
     path = GOLDEN / f"{bp}-{fixture}.yaml"
     if path.exists():
         spec = yaml.safe_load(path.read_text())
+    elif bp in EXTRA:  # optional blueprints have no goldens: resolve against the same fixture and plan table
+        sys.path.insert(0, str(ROOT / "tests" / "blueprints"))
+        import resolver
+        bps = resolver.load_blueprints() | {bp: {"spec": blueprint_spec(bp)}}
+        spec = resolver.resolve(bps[bp], bps, resolver.load("tenants.yaml")[fixture], resolver.load("plans.yaml"))
     else:  # no golden for this pair (video-calls on free): resolve it with the same resolver
         sys.path.insert(0, str(ROOT / "tests" / "blueprints"))
         import resolver
@@ -182,13 +192,13 @@ def cr(bp: str, spec: dict) -> dict:
 def ens_create(name: str, plan: str):
     apply(None, {"apiVersion": "tlm.quantaspace.com/v1alpha1", "kind": "ExtendedNamespace",
                  "metadata": {"name": name, "labels": {SUITE_LABEL: "operator-test"}},
-                 "spec": {"tenantName": name, "plan": plan, "services": BLUEPRINTS}})
+                 "spec": {"tenantName": name, "plan": plan, "services": list(KIND_OF)}})
     ns = f"tenant-{name}"
     wait_until(lambda: kj("get", "extendednamespace", name)["status"]["conditions"][0]["status"] == "True",
                90, f"ExtendedNamespace {name} Ready")
-    wait_until(lambda: all(kc("-n", ns, "get", "secret", f"{b}-tls", check=False).returncode == 0 for b in BLUEPRINTS),
+    wait_until(lambda: all(kc("-n", ns, "get", "secret", f"{b}-tls", check=False).returncode == 0 for b in KIND_OF),
                90, f"{ns} TLS Secrets")
-    for b in BLUEPRINTS:
+    for b in KIND_OF:
         ensure_generated_secrets(ns, b)
     return ns
 
@@ -196,7 +206,8 @@ def ens_create(name: str, plan: str):
 # ---- what TLM's tenant operator does before it creates a service CR ----
 
 def blueprint_spec(bp: str) -> dict:
-    return yaml.safe_load((ROOT / "blueprints" / f"{bp}.yaml").read_text())["spec"]
+    path = ROOT / "blueprints" / ("extra" if bp in EXTRA else "") / f"{bp}.yaml"
+    return yaml.safe_load(path.read_text())["spec"]
 
 
 def ensure_generated_secrets(ns: str, bp: str):
@@ -216,12 +227,10 @@ def ensure_generated_secrets(ns: str, bp: str):
                    "data": {gs["key"]: base64.b64encode(value.encode()).decode()}})
 
 
-# Blueprints whose chart reads a dependency's hook Secret, so their workloads can't become Ready alone.
-# auth reads pg-auth-app from postgres (milestone 8). The other services don't read theirs yet, so we
-# spare their namespaces a Postgres or Redis.
-# Blueprints whose pods can't start without their dependencies' Secrets (auth: postgres; notification:
-# redis-auth and auth's chain).
-NEEDS_DEPENDENCIES = {"auth", "notification"}
+# Blueprints whose CRs we create only after their dependsOn chain is Ready, as TLM orders them (Addendum A):
+# every service now reads a pg-<app>-app or redis-auth hook Secret, or calls a service that does. The data
+# stores have no dependencies. This makes `make operator-test` slower (risk R5).
+NEEDS_DEPENDENCIES = {bp for bp in KIND_OF if bp not in HOOK_SECRETS}
 
 
 def dependency_order(bp: str) -> list[str]:
@@ -252,7 +261,7 @@ def ens_delete(name: str):
     """Deletes the CRs first so each operator uninstalls its release, then the ExtendedNamespace."""
     ns = f"tenant-{name}"
     if kc("get", "ns", ns, check=False).returncode == 0:
-        kc("-n", ns, "delete", ",".join(resource(b) for b in BLUEPRINTS), "--all", "--timeout=180s",
+        kc("-n", ns, "delete", ",".join(resource(b) for b in KIND_OF), "--all", "--timeout=180s",
            "--ignore-not-found", check=False, timeout=240)
     kc("delete", "extendednamespace", name, "--ignore-not-found", "--timeout=240s", check=False, timeout=300)
     wait_until(lambda: kc("get", "ns", ns, check=False).returncode != 0, 240, f"namespace {ns} gone", interval=3)

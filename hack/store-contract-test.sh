@@ -13,9 +13,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# The auth UserStore contract suite against a real Postgres (brief section 6.2). It runs the same
-# storetest suite as the memory store, plus the postgres package's own tests, with a missing
-# database counted as a failure.
+# The Postgres store contract suites against a real Postgres (brief section 6.2): auth's UserStore,
+# messaging's MessageStore and workspace's WorkspaceStore. Each runs the same suite as its memory
+# store, plus the postgres package's own tests, with a missing database counted as a failure. The
+# workspace suite drops and recreates its tables, which is why it only ever sees this throwaway
+# database.
 #
 # The database is a throwaway pod in the kind cluster, from the CloudNativePG PostgreSQL image the
 # platform already runs, pinned by digest, so the run downloads nothing. The pod, its namespace and
@@ -87,3 +89,13 @@ cd "$ROOT/services/auth"
 AUTH_TEST_PG_REQUIRED=1 AUTH_TEST_PG_HOST=127.0.0.1 AUTH_TEST_PG_PORT=$PORT AUTH_TEST_PG_DATABASE=postgres \
   AUTH_TEST_PG_USER=nexus AUTH_TEST_PG_PASSWORD="$PASSWORD" \
   go test -race -count=1 -v ./internal/store/...
+
+cd "$ROOT/services/messaging"
+MESSAGING_TEST_PG_REQUIRED=1 MESSAGING_TEST_PG_HOST=127.0.0.1 MESSAGING_TEST_PG_PORT=$PORT MESSAGING_TEST_PG_DATABASE=postgres \
+  MESSAGING_TEST_PG_USER=nexus MESSAGING_TEST_PG_PASSWORD="$PASSWORD" \
+  go test -race -count=1 -v ./internal/store/...
+
+cd "$ROOT/services/workspace"
+WORKSPACE_TEST_PG_REQUIRED=1 WORKSPACE_TEST_PG_HOST=127.0.0.1 WORKSPACE_TEST_PG_PORT=$PORT WORKSPACE_TEST_PG_DATABASE=postgres \
+  WORKSPACE_TEST_PG_USER=nexus WORKSPACE_TEST_PG_PASSWORD="$PASSWORD" \
+  uv run pytest -v tests/test_store.py
