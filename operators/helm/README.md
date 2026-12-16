@@ -34,6 +34,11 @@ The Helm operator names the release after the CR, and the charts hard-code their
 
 `Deployed=True` means the release installed or upgraded without error. It does not mean the pods are Ready: it was True while a Deployment had no pods. `ReleaseFailed=True` carries Helm's error. The status has no `observedGeneration`. Milestone 6 adds the workload readiness check.
 
+## Deletion
+
+When a tenant namespace is deleted, each operator runs its `helm.sdk.operatorframework.io/uninstall-release` finalizer inside the terminating namespace. While the namespace sweep deletes a release's objects, `watchDependentResources` makes the operator try to recreate them, and the API server refuses because the namespace is being terminated; we see a few such errors per CR. The operator then uninstalls the release (or finds the release Secret already gone) and drops its finalizer. No chart has a delete hook, so uninstall itself creates nothing.
+If an operator is down, its CR keeps the finalizer and the namespace stays Terminating until we bring the operator back; we never remove the finalizer by hand except through `### Stuck deletion` in tlm-platform `docs/architecture.md`.
+
 ## Secrets access
 
 Every operator can read and write Secrets in every namespace, because Helm stores releases in Secrets in the release namespace and tenant namespaces are created at run time. We accept this, as every Helm operator does.
