@@ -22,6 +22,29 @@ pub const DEFAULT_MAX_PARTICIPANTS: u32 = 50;
 pub const MIN_MAX_PARTICIPANTS: u32 = 2;
 pub const DEFAULT_OTLP_ENDPOINT: &str = "http://otel-collector:4318";
 
+/// A credential from a Secret. `Debug` never prints it, so neither does the config.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Secret(pub String);
+
+impl fmt::Debug for Secret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
+
+/// Where rooms live (STORE_BACKEND).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Backend {
+    /// One process only, for tests and the contract test.
+    Memory,
+    /// The tenant's Redis, from the redis-auth Secret, shared by every replica.
+    Redis {
+        host: String,
+        port: u16,
+        password: Secret,
+    },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
     pub tenant: String,
@@ -29,8 +52,10 @@ pub struct Config {
     pub admin_port: u16,
     pub tls_dir: PathBuf,
     pub otlp_endpoint: String,
-    pub auth_url: Option<String>,
     pub max_participants: u32,
+    /// The HS256 key from auth-jwt, used as its UTF-8 bytes (Addendum A.1).
+    pub jwt_secret: Secret,
+    pub backend: Backend,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,10 +91,23 @@ impl Config {
         let tenant = get("TENANT_NAME").ok_or_else(|| err("TENANT_NAME", "required"))?;
         validate_tenant(&tenant)?;
 
-        let auth_url = get("AUTH_URL");
-        if let Some(url) = &auth_url {
-            validate_url("AUTH_URL", url)?;
-        }
+        let jwt_secret = Secret(get("JWT_SECRET").ok_or_else(|| err("JWT_SECRET", "required"))?);
+        let backend = match get("STORE_BACKEND").as_deref() {
+            None | Some("memory") => Backend::Memory,
+            Some("redis") => Backend::Redis {
+                host: get("REDIS_HOST").ok_or_else(|| err("REDIS_HOST", "required"))?,
+                port: port(&get, "REDIS_PORT", 6379)?,
+                password: Secret(
+                    get("REDIS_PASSWORD").ok_or_else(|| err("REDIS_PASSWORD", "required"))?,
+                ),
+            },
+            Some(other) => {
+                return Err(err(
+                    "STORE_BACKEND",
+                    format!("{other:?} is not memory or redis"),
+                ));
+            }
+        };
         let otlp_endpoint =
             get("OTEL_EXPORTER_OTLP_ENDPOINT").unwrap_or_else(|| DEFAULT_OTLP_ENDPOINT.to_owned());
         validate_url("OTEL_EXPORTER_OTLP_ENDPOINT", &otlp_endpoint)?;
@@ -82,13 +120,18 @@ impl Config {
                 .unwrap_or_else(|| DEFAULT_TLS_DIR.to_owned())
                 .into(),
             otlp_endpoint,
-            auth_url,
             max_participants: max_participants(&get)?,
+            jwt_secret,
+            backend,
         })
     }
 
-    /// The effective config as one JSON line.
+    /// The effective config as one JSON line, without the JWT key or the Redis password.
     pub fn log_line(&self) -> String {
+        let store = match &self.backend {
+            Backend::Memory => "memory".to_owned(),
+            Backend::Redis { host, port, .. } => format!("redis {host}:{port}"),
+        };
         serde_json::json!({
             "level": "info",
             "msg": "startup config",
@@ -97,8 +140,8 @@ impl Config {
             "admin_port": self.admin_port,
             "tls_dir": self.tls_dir,
             "otel_exporter_otlp_endpoint": self.otlp_endpoint,
-            "auth_url": self.auth_url,
             "max_participants": self.max_participants,
+            "store": store,
         })
         .to_string()
     }

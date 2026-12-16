@@ -313,4 +313,27 @@ func Run(t *testing.T, newStore Factory) {
 			t.Fatalf("CheckToken consumed the token: %v", err)
 		}
 	})
+
+	t.Run("CredentialsFollowSetup", func(t *testing.T) {
+		s, t1, local := newStore(t), unique("tok"), unique("r")
+		email := local + "@example.com"
+		if _, err := s.CredentialsByEmail(ctx, email); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("unknown email: %v, want ErrNotFound", err)
+		}
+		u, _, err := s.CreatePendingAdmin(ctx, admin(email), unique("key"), tok(t1, exp))
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := s.CredentialsByEmail(ctx, local+"@EXAMPLE.com")
+		if err != nil || c.ID != u.ID || c.Role != "workspace-admin" || c.State != store.StatePending || len(c.PasswordHash) != 0 {
+			t.Fatalf("pending: %+v %v", c, err)
+		}
+		if err := s.CompleteSetup(ctx, hash(t1), []byte("pw-hash"), base); err != nil {
+			t.Fatal(err)
+		}
+		c, err = s.CredentialsByEmail(ctx, email)
+		if err != nil || c.ID != u.ID || c.State != store.StateActive || string(c.PasswordHash) != "pw-hash" {
+			t.Fatalf("active: %+v %v", c, err)
+		}
+	})
 }

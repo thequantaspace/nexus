@@ -30,6 +30,7 @@ case "$name" in
   realtime-gateway) kind=RealtimeGateway;     plural=realtimegateways ;;
   notification)     kind=NotificationService; plural=notificationservices ;;
   video)            kind=VideoService;        plural=videoservices ;;
+  search)           kind=SearchService;       plural=searchservices ;;
   redis)            kind=RedisInstance;       plural=redisinstances ;;
   postgres)         kind=PostgresInstance;    plural=postgresinstances ;;
   *) echo "gen-operator-rbac: unknown operator $name" >&2; exit 2 ;;

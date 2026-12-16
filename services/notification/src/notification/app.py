@@ -26,6 +26,7 @@ from opentelemetry import trace
 from opentelemetry.trace import SpanKind, Status, StatusCode
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 from prometheus_client import CONTENT_TYPE_LATEST
+from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from notification.claims import Claim, ClaimStore, StoreUnavailable
@@ -42,6 +43,7 @@ from notification.welcome import (
 )
 
 SERVICE = "notification"
+SERVICE_HEADER = (b"x-nexus-service", SERVICE.encode())
 UNMATCHED = "unmatched"
 # A valid welcome body is under 5 KiB; this only bounds what we read before parsing.
 MAX_BODY_BYTES = 64 * 1024
@@ -59,7 +61,7 @@ class Readiness:
 
 
 class Instrumentation:
-    """One server span and both metrics per request. Wraps the service app only."""
+    """One span, both metrics and the X-Nexus-Service header per request. Service app only."""
 
     def __init__(self, app: ASGIApp, telemetry: Telemetry, tenant: str) -> None:
         self.app = app
@@ -78,6 +80,9 @@ class Instrumentation:
             nonlocal status
             if message["type"] == "http.response.start":
                 status = message["status"]
+                # The routing proof (Addendum A.1): every answer on 8443 names its service,
+                # the framework's own 404 and 405 included.
+                message = {**message, "headers": [*message.get("headers", []), SERVICE_HEADER]}
             await send(message)
 
         start = time.perf_counter()
@@ -253,12 +258,13 @@ def create_app(
     store: ClaimStore,
     mailer: Mailer | None = None,
 ) -> ASGIApp:
-    """The service app on the mTLS port: health, readiness, /welcome and /notify (501)."""
+    """The service app on the mTLS port: health, readiness and /welcome.
+
+    POST /notify is gone (owner default QA3): there are no mention emails, so the path answers
+    the framework's 404 like any other unknown path.
+    """
     app = _bare_app()
     _add_health(app, readiness)
-
-    async def not_implemented() -> Response:
-        return JSONResponse({"error": "not implemented", "service": SERVICE}, status_code=501)
 
     welcome = Welcome(
         config,
@@ -266,12 +272,18 @@ def create_app(
         mailer if mailer is not None else SmtpMailer(config.smtp_host, config.smtp_port),
         store,
     )
-    app.add_api_route("/notify", not_implemented, methods=["POST"], include_in_schema=False)
 
     async def welcome_route(request: Request) -> Response:
         return await welcome(request)
 
     app.add_api_route("/welcome", welcome_route, methods=["POST"], include_in_schema=False)
+
+    @app.exception_handler(HTTPException)
+    async def http_error(_request: Request, err: HTTPException) -> Response:
+        codes = {404: "not_found", 405: "method_not_allowed"}
+        code = codes.get(err.status_code, "invalid_request")
+        return JSONResponse({"error": code}, status_code=err.status_code, headers=err.headers)
+
     return Instrumentation(app, telemetry, config.tenant_name)
 
 

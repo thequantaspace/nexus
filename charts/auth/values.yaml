@@ -23,6 +23,8 @@ podAntiAffinity:
 jwtSecret:
   name: auth-jwt
   key: JWT_SECRET
+# How long a token from POST /login lives (a Go duration, 5m to 24h; env JWT_TTL).
+jwtTTL: 1h
 
 # Where users and setup tokens live: postgres in a tenant, memory only for tests (STORE_BACKEND).
 storeBackend: postgres

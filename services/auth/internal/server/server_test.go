@@ -34,7 +34,11 @@ func setup(t *testing.T) (*server.Server, *telemetry.Telemetry, *tracetest.InMem
 	t.Helper()
 	exp := tracetest.NewInMemoryExporter()
 	tel := telemetry.New("t1", svcName, sdktrace.WithSyncer(exp))
-	return server.New(svcName, server.Routes, tel), tel, exp
+	s := server.New(svcName, server.Routes, tel)
+	for _, r := range server.Routes {
+		s.Handle(r, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })
+	}
+	return s, tel, exp
 }
 
 func do(h http.Handler, method, path string) *httptest.ResponseRecorder {
@@ -75,7 +79,7 @@ func TestMetricsCarryTenant(t *testing.T) {
 
 	body, _ := io.ReadAll(do(s.AdminHandler(), "GET", "/metrics").Body)
 	text := string(body)
-	want := `http_requests_total{code="501",method="` + r.Method + `",route="` + r.Path + `",tenant="t1"} 1`
+	want := `http_requests_total{code="418",method="` + r.Method + `",route="` + r.Path + `",tenant="t1"} 1`
 	if !strings.Contains(text, want) {
 		t.Fatalf("missing %s in:\n%s", want, text)
 	}
@@ -131,33 +135,40 @@ func TestOneSpanPerRequest(t *testing.T) {
 	for _, kv := range sp.Attributes {
 		attrs[string(kv.Key)] = kv.Value.String()
 	}
-	if attrs["http.route"] != r.Path || attrs["http.response.status_code"] != "501" || attrs["http.request.method"] != r.Method {
+	if attrs["http.route"] != r.Path || attrs["http.response.status_code"] != "418" || attrs["http.request.method"] != r.Method {
 		t.Errorf("attributes = %v", attrs)
 	}
 }
 
-func TestDocRoutesAnswer501(t *testing.T) {
+func TestEveryServiceResponseNamesTheService(t *testing.T) {
 	s, _, _ := setup(t)
-	for _, r := range server.Routes {
-		path := strings.ReplaceAll(r.Path, "{id}", "42")
-		rec := do(s.ServiceHandler(), r.Method, path)
-		if rec.Code != 501 {
-			t.Errorf("%s %s = %d", r.Method, r.Path, rec.Code)
-		}
-		if want := `{"error":"not implemented","service":"` + svcName + `"}`; strings.TrimSpace(rec.Body.String()) != want {
-			t.Errorf("body %s", rec.Body)
-		}
-		other := "DELETE"
-		if c := do(s.ServiceHandler(), other, path).Code; c == 501 {
-			t.Errorf("wrong method on %s answered 501", r.Path)
+	h := s.ServiceHandler()
+	for _, c := range []struct{ method, path string }{
+		{server.Routes[0].Method, server.Routes[0].Path},
+		{"DELETE", server.Routes[0].Path}, // the mux's 405
+		{"GET", "/nope"},                  // the mux's 404
+		{"GET", "/healthz"},
+		{"GET", "/readyz"},
+	} {
+		rec := do(h, c.method, c.path)
+		if got := rec.Header().Get(server.ServiceHeader); got != svcName {
+			t.Errorf("%s %s (%d): %s = %q", c.method, c.path, rec.Code, server.ServiceHeader, got)
 		}
 	}
-	if c := do(s.ServiceHandler(), "GET", "/nope").Code; c != 404 {
-		t.Errorf("unknown path = %d", c)
+	if got := do(s.AdminHandler(), "GET", "/healthz").Header().Get(server.ServiceHeader); got != "" {
+		t.Errorf("admin port sets %s", server.ServiceHeader)
 	}
-	if c := do(s.AdminHandler(), "GET", "/nope").Code; c != 404 {
-		t.Errorf("unknown admin path = %d", c)
-	}
+}
+
+func TestRouteWithoutHandlerPanics(t *testing.T) {
+	tel := telemetry.New("t1", svcName)
+	s := server.New(svcName, server.Routes, tel)
+	defer func() {
+		if recover() == nil {
+			t.Fatal("ServiceHandler accepted a route without a handler")
+		}
+	}()
+	s.ServiceHandler()
 }
 
 func TestWrongMethodIsLabelledWithTheTemplate(t *testing.T) {

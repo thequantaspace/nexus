@@ -1,0 +1,8 @@
+# Copyright 2026 The Nexus Authors
+# SPDX-License-Identifier: Apache-2.0
+apiVersion: v2
+name: search
+description: The Nexus search service. It serves the platform contract and verifies auth's JWT on every business endpoint.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

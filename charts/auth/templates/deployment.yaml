@@ -66,6 +66,8 @@ spec:
                   name: {{ .Values.jwtSecret.name | quote }}
                   key: {{ .Values.jwtSecret.key | quote }}
                   optional: false
+            - name: JWT_TTL
+              value: {{ .Values.jwtTTL | quote }}
             - name: STORE_BACKEND
               value: {{ .Values.storeBackend | quote }}
             - name: SETUP_TOKEN_TTL

@@ -37,7 +37,7 @@ var (
 	ErrEmailTaken    = errors.New("email belongs to another user")
 	ErrKeyReused     = errors.New("idempotency key was used with another email")
 	ErrAlreadyActive = errors.New("user is already active")
-	ErrNotFound      = errors.New("no user for this idempotency key")
+	ErrNotFound      = errors.New("user not found")
 	// ErrInvalidToken covers unknown, used and expired tokens alike, so callers can't tell them apart.
 	ErrInvalidToken = errors.New("invalid setup token")
 )
@@ -58,6 +58,15 @@ type User struct {
 	LastName  string
 	Role      string
 	State     UserState
+}
+
+// Credentials are what login needs: never the email or the names. PasswordHash is empty until
+// setup completes.
+type Credentials struct {
+	ID           string
+	Role         string
+	State        UserState
+	PasswordHash []byte
 }
 
 // TokenRecord is the stored form of a setup token: its SHA-256 and its expiry, never the token.
@@ -84,4 +93,7 @@ type UserStore interface {
 	// CompleteSetup consumes the token and sets the password hash and state=active in one
 	// transaction. A token works once, and only before its expiry, compared with now.
 	CompleteSetup(ctx context.Context, tokenHash, passwordHash []byte, now time.Time) error
+	// CredentialsByEmail returns the login data of the user with this email, compared in lower
+	// case, or ErrNotFound.
+	CredentialsByEmail(ctx context.Context, email string) (Credentials, error)
 }

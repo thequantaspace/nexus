@@ -12,9 +12,25 @@ autoscaling:
   minReplicas: 2
   maxReplicas: 10
   targetCPUUtilizationPercentage: 70
-authUrl: https://auth:8443
 realtimeUrl: https://realtime-gateway:8443
-notifyUrl: https://notification:8443
+# The tenant operator creates this Secret from auth's generatedSecrets before it creates the AuthService.
+# Every service verifies the HS256 JWT that auth signs with it. The reference isn't optional: the
+# blueprint depends on auth, so the Secret exists before this pod starts.
+jwtSecret:
+  name: auth-jwt
+  key: JWT_SECRET
+# Where messaging checks that a channel exists (GET /channels, mTLS, forwarding the caller's JWT).
+workspaceUrl: https://workspace:8443
+# Client certificate DNS SANs allowed on the internal GET /messages/search. Empty allows nobody.
+internalClients:
+  - search
+# Where messages live: postgres in a tenant, memory only for tests (STORE_BACKEND).
+storeBackend: postgres
+# The tenant's Postgres connection, from the Secret CloudNativePG creates for the messaging role. sslmode is
+# require, not verify-full, for the same reason as auth: the only CA Secret also holds the CA key.
+postgres:
+  secretName: pg-messaging-app
+  sslMode: require
 podDisruptionBudget:
   enabled: false
   minAvailable: 1

@@ -1,0 +1,17 @@
+{{- /*
+Copyright 2026 The Nexus Authors
+SPDX-License-Identifier: Apache-2.0
+*/ -}}
+{{- if .Values.podDisruptionBudget.enabled }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "nexus.blueprint" . }}
+  labels:
+    {{- include "nexus.labels" . | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.podDisruptionBudget.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "nexus.selectorLabels" . | nindent 6 }}
+{{- end }}

@@ -1,0 +1,44 @@
+# Copyright 2026 The Nexus Authors
+# SPDX-License-Identifier: Apache-2.0
+# Defaults for the search chart. The blueprint name (search) is fixed in the templates, because the
+# ServiceAccount, the TLS Secret and the certificate SANs come from the ExtendedNamespace.
+
+# Required. The blueprint's valueMapping sets it. The release must live in the namespace tenant-<tenantName>.
+tenantName: ""
+
+replicaCount: 1
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 70
+# The tenant operator creates this Secret from auth's generatedSecrets before it creates the AuthService.
+# Every service verifies the HS256 JWT that auth signs with it. The reference isn't optional: the
+# blueprint depends on auth, so the Secret exists before this pod starts.
+jwtSecret:
+  name: auth-jwt
+  key: JWT_SECRET
+# Search has no database: it forwards the caller's JWT to messaging's internal GET /messages/search (mTLS).
+messagingUrl: https://messaging:8443
+podDisruptionBudget:
+  enabled: false
+  minAvailable: 1
+# Preferred spread by hostname (decision 32). Off on the free plan, where a tenant has one replica.
+podAntiAffinity:
+  enabled: false
+image:
+  repository: nexus-search
+  tag: ""   # empty uses .Chart.AppVersion
+  pullPolicy: IfNotPresent
+
+otel:
+  endpoint: http://otel-collector:4318
+
+# Decision 30: sized from measured stub use. They fit the free plan's LimitRange.
+resources:
+  requests:
+    cpu: 10m
+    memory: 16Mi
+  limits:
+    cpu: 100m
+    memory: 64Mi

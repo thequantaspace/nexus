@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Kind-based operator suite (brief 8.1). Run through the Makefile:
 
-    make operator-test    per-kind lifecycle for all eight kinds, criterion 48, the install rerun, the log scan
+    make operator-test    per-kind lifecycle for all nine kinds, criterion 48, the install rerun, the log scan
     make tenant-run       free and subscription tenants with all CRs, quota, rolling update, PDB and anti-affinity
-    make check-operators  eight Deployments Available, eight CRDs Established, eight blueprints present
+    make check-operators  nine Deployments Available, nine CRDs Established, the eight default blueprints present
 
 Needs the kind cluster `tlm` with the operators and blueprints installed (make install-operators install-blueprints).
 Env: KUBE_CONTEXT (kind-tlm), KINDS=auth,redis (subset), IDEMPOTENCY_SECONDS (130), SKIP_INSTALL_RERUN=1.

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 apiVersion: v2
 name: notification
-description: The Nexus notification stub service. It serves the platform contract and returns 501 for every business endpoint.
+description: The Nexus notification service. It serves the platform contract and sends the workspace admin's welcome email.
 type: application
 version: 0.1.0
 appVersion: "0.1.0"

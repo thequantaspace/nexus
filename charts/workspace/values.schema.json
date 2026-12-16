@@ -71,10 +71,6 @@
         }
       }
     },
-    "authUrl": {
-      "type": "string",
-      "format": "uri"
-    },
     "podDisruptionBudget": {
       "type": "object",
       "additionalProperties": false,
@@ -94,6 +90,54 @@
       "properties": {
         "enabled": {
           "type": "boolean"
+        }
+      }
+    },
+    "jwtSecret": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "key"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "storeBackend": {
+      "type": "string",
+      "enum": [
+        "postgres",
+        "memory"
+      ]
+    },
+    "postgres": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "secretName",
+        "sslMode"
+      ],
+      "properties": {
+        "secretName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 253
+        },
+        "sslMode": {
+          "type": "string",
+          "enum": [
+            "require",
+            "verify-ca",
+            "verify-full"
+          ]
         }
       }
     }

@@ -10,6 +10,7 @@ We run one Helm operator per Nexus kind, each in its own Deployment in the names
 | `realtime-gateway` | `RealtimeGateway` | `charts/realtime-gateway` |
 | `notification` | `NotificationService` | `charts/notification` |
 | `video` | `VideoService` | `charts/video` |
+| `search` | `SearchService` | `charts/search` |
 | `redis` | `RedisInstance` | `charts/redis` |
 | `postgres` | `PostgresInstance` | `charts/postgres` |
 
@@ -24,11 +25,11 @@ Group and version are `nexus.quantaspace.com/v1alpha1`, namespaced.
 ## Images
 
 The image build uses the repository root as its context, and the root `.dockerignore` passes only `charts/` and `operators/helm/`. The Dockerfile copies `charts/<name>`, so no chart copy lives in the tree. `hack/install-operators.sh` builds the images, loads them into kind (`hack/lib/kind-images.sh`) and installs the operators. Rerunning it changes nothing.
-The six service operators take the image tag from the env `SERVICE_IMAGE_TAG` through `overrideValues`; a tenant cannot pick an image. Redis and postgres pin upstream images by digest in their charts.
+The seven service operators take the image tag from the env `SERVICE_IMAGE_TAG` through `overrideValues`; a tenant cannot pick an image. Redis and postgres pin upstream images by digest in their charts.
 
 ## Names
 
-The Helm operator names the release after the CR, and the charts hard-code their object names after the blueprint. A CR must therefore be named after its blueprint: `auth`, `workspace`, `messaging`, `realtime-gateway`, `notification`, `video-calls`, `redis`, `postgres`.
+The Helm operator names the release after the CR, and the charts hard-code their object names after the blueprint. A CR must therefore be named after its blueprint: `auth`, `workspace`, `messaging`, `realtime-gateway`, `notification`, `video-calls`, `search`, `redis`, `postgres`.
 
 ## What `Deployed` means
 

@@ -1,10 +1,11 @@
 [project]
 name = "workspace"
 version = "0.1.0"
-description = "Nexus workspace service (stub)"
+description = "Nexus workspace service"
 requires-python = ">=3.14,<3.15"
 license = "Apache-2.0"
 dependencies = [
+    "asyncpg==0.32.0",
     "fastapi==0.168.0",
     "uvicorn==0.56.0",
     "prometheus-client==0.26.0",

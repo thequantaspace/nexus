@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # The TLM tenant operator knows no app, so its own ClusterRole grants no child kinds. We ship the grant for the
-# eight Nexus kinds here: the operator creates, patches and prunes one CR per applicable blueprint and reads its
+# nine Nexus kinds here: the operator creates, patches and prunes one CR per applicable blueprint and reads its
 # status for readiness. hack/install-operators.sh applies this file.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -19,6 +19,7 @@ rules:
       - postgresinstances
       - realtimegateways
       - redisinstances
+      - searchservices
       - videoservices
       - workspaceservices
     verbs: ["get", "list", "watch", "create", "patch", "delete"]
@@ -30,6 +31,7 @@ rules:
       - postgresinstances/status
       - realtimegateways/status
       - redisinstances/status
+      - searchservices/status
       - videoservices/status
       - workspaceservices/status
     verbs: ["get"]

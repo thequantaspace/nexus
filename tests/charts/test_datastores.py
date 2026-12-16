@@ -254,3 +254,34 @@ def test_redis_pods_carry_the_service_label_outside_the_selector():
     sts, _ = redis_sts()
     assert sts["spec"]["template"]["metadata"]["labels"]["tlm.quantaspace.com/service"] == "redis"
     assert "tlm.quantaspace.com/service" not in sts["spec"]["selector"]["matchLabels"]
+
+
+# Addendum A: the service charts read these Secrets only through secretKeyRefs.
+
+SERVICE_CHARTS = {"auth": "auth", "workspace": "workspace", "messaging": "messaging",
+                  "realtime-gateway": "realtime-gateway", "notification": "notification", "video": "video-calls",
+                  "search": "search"}
+
+
+def secret_refs(chart, release):
+    cmd = ["helm", "template", release, str(ROOT / "charts" / chart), "-n", "tenant-t1", "--set", "tenantName=t1"]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    dep = next(d for d in yaml.safe_load_all(r.stdout) if d and d["kind"] == "Deployment")
+    env = dep["spec"]["template"]["spec"]["containers"][0]["env"]
+    return {(e["valueFrom"]["secretKeyRef"]["name"], e["valueFrom"]["secretKeyRef"]["key"])
+            for e in env if "secretKeyRef" in e.get("valueFrom", {})}
+
+
+def test_service_secret_refs_match_the_store_secrets():
+    created = {(name, key) for chart in STORES for name, s in hook_secrets(render(chart)).items() for key in s["stringData"]}
+    created.add(("auth-jwt", "JWT_SECRET"))  # the tenant operator creates it from auth's generatedSecrets
+    for chart, release in SERVICE_CHARTS.items():
+        refs = secret_refs(chart, release)
+        assert refs <= created, (chart, refs - created)
+        if chart not in {"notification"}:
+            assert ("auth-jwt", "JWT_SECRET") in refs, chart
+    assert {n for n, _ in secret_refs("workspace", "workspace")} == {"auth-jwt", "pg-workspace-app"}
+    assert {n for n, _ in secret_refs("messaging", "messaging")} == {"auth-jwt", "pg-messaging-app"}
+    assert {n for n, _ in secret_refs("video", "video-calls")} == {"auth-jwt", "redis-auth"}
+    assert {n for n, _ in secret_refs("search", "search")} == {"auth-jwt"}

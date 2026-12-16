@@ -7,7 +7,7 @@
 # config/crd/bases/* and config/rbac/role.yaml, which hack/gen-crds.py and
 # hack/gen-operator-rbac.sh generate.
 #
-# Usage: operators/helm/scaffold.sh [--check] [name ...]   (default: all eight)
+# Usage: operators/helm/scaffold.sh [--check] [name ...]   (default: all nine)
 #   --check   generate into a temp tree and fail on any diff with the repo; writes nothing.
 # The PROJECT file comes from "operator-sdk init --plugins helm" (the one scaffold output we
 # keep verbatim). Everything else is written here, so a rerun on an unchanged repo changes nothing.
@@ -15,7 +15,7 @@ set -euo pipefail
 
 OPERATOR_SDK_VERSION="v1.42.3"
 BASE_IMAGE="quay.io/operator-framework/helm-operator:v1.42.3@sha256:80e0787ff36e85129d7983dc219736ba8a61e69857fbe46ec7389fddcbbf92f1"
-ALL=(auth workspace messaging realtime-gateway notification video redis postgres)
+ALL=(auth workspace messaging realtime-gateway notification video search redis postgres)
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 OPERATORS_DIR="${ROOT}/operators/helm"
@@ -32,13 +32,14 @@ kind_of() {
     realtime-gateway) echo "RealtimeGateway realtimegateways" ;;
     notification) echo "NotificationService notificationservices" ;;
     video) echo "VideoService videoservices" ;;
+    search) echo "SearchService searchservices" ;;
     redis) echo "RedisInstance redisinstances" ;;
     postgres) echo "PostgresInstance postgresinstances" ;;
     *) die "unknown operator '$1'" ;;
   esac
 }
 
-# The six service charts take their image tag from the operator's environment (brief 1.4).
+# The seven service charts take their image tag from the operator's environment (brief 1.4).
 # redis and postgres pin upstream images by digest and have no override.
 is_service() {
   case "$1" in redis | postgres) return 1 ;; *) return 0 ;; esac

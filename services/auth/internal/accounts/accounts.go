@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package accounts is the admin bootstrap logic: creating the pending admin, issuing setup
-// tokens and completing setup. It depends only on store.UserStore.
+// Package accounts is the account logic: creating the pending admin, issuing setup tokens,
+// completing setup, and signing in. It depends only on store.UserStore.
 package accounts
 
 import (
@@ -23,11 +23,13 @@ import (
 	"encoding/base64"
 	"errors"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
 	"golang.org/x/crypto/bcrypt"
 
+	"github.com/thequantaspace/nexus/services/auth/internal/jwt"
 	"github.com/thequantaspace/nexus/services/auth/internal/store"
 )
 
@@ -46,7 +48,10 @@ var ErrWeakPassword = errors.New("password does not meet the policy")
 // ErrBusy means every hashing slot is taken. The token is left untouched.
 var ErrBusy = errors.New("too many password hashes in progress")
 
-// MaxConcurrentHashes bounds bcrypt work. One hash at cost 10 takes about 0.5 s of our 0.1 CPU,
+// ErrInvalidCredentials covers an unknown email, a pending user and a wrong password alike.
+var ErrInvalidCredentials = errors.New("invalid credentials")
+
+// MaxConcurrentHashes bounds bcrypt work, hashing and comparing alike. One hash at cost 10 takes about 0.5 s of our 0.1 CPU,
 // so a burst of setup requests would otherwise starve every other request.
 const MaxConcurrentHashes = 2
 
@@ -63,6 +68,19 @@ type Service struct {
 	Hashing chan struct{}
 	// Hash hashes a password at a cost. Nil means bcrypt.GenerateFromPassword; tests replace it.
 	Hash func(password []byte, cost int) ([]byte, error)
+	// JWTSecret signs the session tokens, for Tenant, valid for JWTTTL.
+	JWTSecret []byte
+	Tenant    string
+	JWTTTL    time.Duration
+
+	dummyOnce sync.Once
+	dummyHash []byte
+}
+
+// Session is a signed-in user's token. It exists only in the login response.
+type Session struct {
+	Token     string
+	ExpiresAt time.Time
 }
 
 // Token is a freshly issued setup token. The plain value exists only in the response to the caller.
@@ -145,6 +163,65 @@ func (s *Service) hash(password string) ([]byte, error) {
 		h = bcrypt.GenerateFromPassword
 	}
 	return h([]byte(password), s.BcryptCost)
+}
+
+// Login checks the email and password and returns a signed session token. Every refusal is
+// ErrInvalidCredentials, and every attempt runs one bcrypt comparison, against a dummy hash when
+// the email is unknown or the user is pending, so the timing doesn't reveal which emails exist.
+// The comparison takes a Hashing slot; with none free it returns ErrBusy.
+func (s *Service) Login(ctx context.Context, email, password string) (Session, error) {
+	creds, err := s.Store.CredentialsByEmail(ctx, email)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return Session{}, err
+	}
+	hash := creds.PasswordHash
+	usable := err == nil && creds.State == store.StateActive && len(hash) > 0
+	if !usable {
+		hash = s.dummy()
+	}
+	match, err := s.compare(hash, password)
+	if err != nil {
+		return Session{}, err
+	}
+	if !match || !usable {
+		return Session{}, ErrInvalidCredentials
+	}
+	now := s.Now().UTC().Truncate(time.Second)
+	exp := now.Add(s.JWTTTL)
+	tok := jwt.Sign(s.JWTSecret, jwt.Claims{
+		Iss: jwt.Issuer, Aud: jwt.Audience, Sub: creds.ID, Tenant: s.Tenant, Role: creds.Role,
+		Iat: now.Unix(), Exp: exp.Unix(),
+	})
+	return Session{Token: tok, ExpiresAt: exp}, nil
+}
+
+// compare runs one bcrypt comparison in a Hashing slot.
+func (s *Service) compare(hash []byte, password string) (bool, error) {
+	select {
+	case s.Hashing <- struct{}{}:
+	default:
+		return false, ErrBusy
+	}
+	defer func() { <-s.Hashing }()
+	return bcrypt.CompareHashAndPassword(hash, []byte(password)) == nil, nil
+}
+
+// PrepareDummyHash makes the dummy hash now. main calls it at startup, so the first login for an
+// unknown email doesn't pay for a second bcrypt run outside the Hashing slots.
+func (s *Service) PrepareDummyHash() { s.dummy() }
+
+// dummy is a bcrypt hash at our cost of a random password nobody knows, made on first use.
+func (s *Service) dummy() []byte {
+	s.dummyOnce.Do(func() {
+		b := make([]byte, tokenBytes)
+		_, _ = rand.Read(b)
+		h := s.Hash
+		if h == nil {
+			h = bcrypt.GenerateFromPassword
+		}
+		s.dummyHash, _ = h([]byte(base64.RawURLEncoding.EncodeToString(b)), s.BcryptCost)
+	})
+	return s.dummyHash
 }
 
 // PasswordAcceptable applies the password policy.

@@ -12,10 +12,10 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-GO_SERVICES := auth messaging
+GO_SERVICES := auth messaging search
 PY_SERVICES := workspace notification
 RS_SERVICES := realtime-gateway video
-SERVICE_CHARTS := auth workspace messaging realtime-gateway notification video
+SERVICE_CHARTS := auth workspace messaging realtime-gateway notification video search
 OPERATORS := $(SERVICE_CHARTS) redis postgres
 CHARTS := $(OPERATORS)
 GEN_OPERATORS := $(foreach o,$(OPERATORS),$(if $(wildcard charts/$(o)/values.schema.json),$(o)))
@@ -86,7 +86,7 @@ install-blueprints:
 install-operators:
 	hack/install-operators.sh
 
-# Eight Deployments Available, eight CRDs Established, eight blueprints present (brief 7).
+# Nine Deployments Available, nine CRDs Established, the eight default blueprints present and search not registered.
 check-operators:
 	tests/operators/check_operators.sh
 

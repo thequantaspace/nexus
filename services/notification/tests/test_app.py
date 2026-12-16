@@ -24,10 +24,6 @@ from notification.config import Config, ConfigError, redis_password
 from notification.peer import ClientCert
 from notification.telemetry import Telemetry
 
-DOC_ROUTES = [
-    ("POST", "/notify", "/notify"),
-]
-
 
 @pytest.fixture
 def exporter():
@@ -80,17 +76,17 @@ def test_service_port_serves_health_too(service, readiness):
 
 def test_metrics_carry_tenant_and_route_template(service, admin):
     admin.get("/healthz")
-    assert service.get("/notify").status_code == 405
-    assert service.post("/notify").status_code == 501
+    assert service.get("/welcome").status_code == 405
+    assert service.post("/welcome").status_code == 403
     assert service.get("/nope").status_code == 404
     body = admin.get("/metrics").text
     samples = [line for line in body.splitlines() if line and not line.startswith("#")]
     assert samples
     assert all('tenant="t1"' in line for line in samples)
     counted = [line for line in samples if line.startswith("http_requests_total{")]
-    assert len(counted) == 3  # 405, 501 and 404; /healthz on the admin port is not counted
-    expected = 'http_requests_total{code="501",method="POST",'
-    expected += 'route="/notify",tenant="t1"} 1.0'
+    assert len(counted) == 3  # 405, 403 and 404; /healthz on the admin port is not counted
+    expected = 'http_requests_total{code="403",method="POST",'
+    expected += 'route="/welcome",tenant="t1"} 1.0'
     assert expected in counted
     assert 'route="unmatched"' in body
     assert "/nope" not in body
@@ -106,30 +102,39 @@ def test_metrics_carry_tenant_and_route_template(service, admin):
 
 def test_one_span_per_request_with_resource(service, exporter):
     traceparent = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
-    service.post("/notify", headers={"traceparent": traceparent})
-    (span,) = exporter.get_finished_spans()
-    assert span.name == "POST /notify"
+    service.post("/welcome", headers={"traceparent": traceparent})
+    (span,) = [s for s in exporter.get_finished_spans() if s.name == "POST /welcome"]
     assert span.resource.attributes["tenant"] == "t1"
     assert span.resource.attributes["service.name"] == SERVICE
     assert span.attributes["http.request.method"] == "POST"
-    assert span.attributes["http.route"] == "/notify"
-    assert span.attributes["http.response.status_code"] == 501
+    assert span.attributes["http.route"] == "/welcome"
+    assert span.attributes["http.response.status_code"] == 403
     assert span.context.trace_id == int("0af7651916cd43dd8448eb211c80319c", 16)
     assert span.parent.span_id == int("b7ad6b7169203331", 16)
 
 
-@pytest.mark.parametrize(("method", "path", "template"), DOC_ROUTES)
-def test_doc_routes_answer_501(service, method, path, template):
-    response = service.request(method, path)
-    assert response.status_code == 501
-    assert response.json() == {"error": "not implemented", "service": SERVICE}
-
-
 @pytest.mark.parametrize(
-    ("method", "path"), [("GET", "/notify"), ("PUT", "/welcome"), ("GET", "/nope")]
+    ("method", "path", "code"),
+    [
+        ("POST", "/notify", 404),
+        ("GET", "/notify", 404),
+        ("PUT", "/welcome", 405),
+        ("GET", "/nope", 404),
+        ("POST", "/welcome", 403),
+        ("GET", "/healthz", 200),
+    ],
 )
-def test_wrong_method_or_unknown_path_is_not_501(service, method, path):
-    assert service.request(method, path).status_code in (404, 405)
+def test_every_service_answer_names_the_service(service, method, path, code):
+    # POST /notify is removed (owner default QA3): it answers the framework's 404, never 501.
+    response = service.request(method, path)
+    assert response.status_code == code
+    assert response.headers["x-nexus-service"] == SERVICE
+    if code in (404, 405):
+        assert response.json() == {"error": {404: "not_found", 405: "method_not_allowed"}[code]}
+
+
+def test_admin_port_does_not_send_the_header(admin):
+    assert "x-nexus-service" not in admin.get("/healthz").headers
 
 
 def test_unknown_path_is_404_on_both_ports(service, admin):

@@ -11,7 +11,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Render tests: one set of assertions run against all six charts (no library chart, so this holds them aligned)."""
+"""Render tests: one set of assertions run against all seven charts (no library chart, so this holds them aligned)."""
 import copy
 import pathlib
 import subprocess
@@ -30,17 +30,23 @@ CHARTS = {
     "realtime-gateway": dict(bp="realtime-gateway", lang="rust", hpa=True, pdb=True),
     "notification": dict(bp="notification", lang="py", hpa=False, pdb=True),
     "video": dict(bp="video-calls", lang="rust", hpa=True, pdb=True),
+    # Milestone 10: the optional blueprint in blueprints/extra/. No database Secret (owner answer Q1-A).
+    "search": dict(bp="search", lang="go", hpa=True, pdb=True),
 }
+DB_ENV = {"STORE_BACKEND", "DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD", "DB_SSLMODE"}
+REDIS_ENV = {"STORE_BACKEND", "REDIS_HOST", "REDIS_PORT", "REDIS_PASSWORD"}
 ENV = {
-    "auth": {"JWT_SECRET", "STORE_BACKEND", "SETUP_TOKEN_TTL", "INTERNAL_CLIENTS", "PASSWORD_BCRYPT_COST", "GOMEMLIMIT",
-             "DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD", "DB_SSLMODE"},
-    "workspace": {"AUTH_URL"},
-    "messaging": {"AUTH_URL", "REALTIME_URL", "NOTIFY_URL"},
-    "realtime-gateway": {"AUTH_URL"},
-    "notification": {"SMTP_HOST", "SMTP_PORT", "PRODUCT_NAME", "MAIL_FROM", "INTERNAL_CLIENTS", "STORE_BACKEND",
-                     "REDIS_HOST", "REDIS_PORT", "REDIS_PASSWORD"},
-    "video": {"AUTH_URL", "MAX_PARTICIPANTS"},
+    "auth": {"JWT_SECRET", "JWT_TTL", "SETUP_TOKEN_TTL", "INTERNAL_CLIENTS", "PASSWORD_BCRYPT_COST", "GOMEMLIMIT"} | DB_ENV,
+    "workspace": {"JWT_SECRET"} | DB_ENV,
+    "messaging": {"REALTIME_URL", "WORKSPACE_URL", "INTERNAL_CLIENTS", "JWT_SECRET"} | DB_ENV,
+    "realtime-gateway": {"INTERNAL_CLIENTS", "JWT_SECRET"} | REDIS_ENV,
+    "notification": {"SMTP_HOST", "SMTP_PORT", "PRODUCT_NAME", "MAIL_FROM", "INTERNAL_CLIENTS"} | REDIS_ENV,
+    "video": {"MAX_PARTICIPANTS", "JWT_SECRET"} | REDIS_ENV,
+    "search": {"JWT_SECRET", "MESSAGING_URL"},
 }
+# Addendum A: the data-store Secret each chart reads, and the backend that reads it.
+PG_SECRET = {"auth": "pg-auth-app", "workspace": "pg-workspace-app", "messaging": "pg-messaging-app"}
+REDIS_CHARTS = {"realtime-gateway", "notification", "video"}
 COMMON_ENV = {"TENANT_NAME", "PORT", "ADMIN_PORT", "OTEL_EXPORTER_OTLP_ENDPOINT"}
 
 
@@ -143,13 +149,40 @@ def test_service_label_on_pods_but_not_selectors(chart):
     assert "tlm.quantaspace.com/service" not in objs["Service"]["spec"]["selector"]
 
 
-def test_auth_memory_backend_needs_no_database():
-    r = helm("auth", "free.yaml", sets=["storeBackend=memory"])
+@pytest.mark.parametrize("chart", sorted(PG_SECRET))
+def test_memory_backend_needs_no_database(chart):
+    r = helm(chart, "free.yaml", sets=["storeBackend=memory"])
     assert r.returncode == 0, r.stderr
     dep = next(d for d in yaml.safe_load_all(r.stdout) if d and d["kind"] == "Deployment")
     names = {e["name"] for e in dep["spec"]["template"]["spec"]["containers"][0]["env"]}
     assert "STORE_BACKEND" in names and not any(n.startswith("DB_") for n in names)
-    assert "pg-auth-app" not in r.stdout
+    assert PG_SECRET[chart] not in r.stdout
+
+
+@pytest.mark.parametrize("chart", sorted(REDIS_CHARTS))
+def test_memory_backend_reads_no_redis_secret(chart):
+    r = helm(chart, "free.yaml", sets=["storeBackend=memory"])
+    assert r.returncode == 0, r.stderr
+    assert "REDIS_" not in r.stdout and "redis-auth" not in r.stdout
+
+
+def test_secrets_reach_pods_only_through_secret_key_refs(chart):
+    # Addendum A: the JWT key, database and Redis passwords come from Secrets the platform creates.
+    # No value or default carries one, and nothing renders a literal value for a secret env.
+    objs, _ = render(chart, "subscription.yaml")
+    for e in objs["Deployment"]["spec"]["template"]["spec"]["containers"][0]["env"]:
+        if e["name"] in {"JWT_SECRET", "DB_PASSWORD", "REDIS_PASSWORD", "DB_USER", "DB_HOST", "REDIS_HOST"}:
+            assert set(e) == {"name", "valueFrom"} and set(e["valueFrom"]) == {"secretKeyRef"}, e["name"]
+    # Values name Secrets; they never hold secret material.
+    def leaves(node, path=()):
+        if isinstance(node, dict):
+            for k, v in node.items():
+                yield from leaves(v, path + (k,))
+        else:
+            yield path
+    values = yaml.safe_load((ROOT / "charts" / chart / "values.yaml").read_text())
+    for path in leaves(values):
+        assert not path[-1].lower().endswith(("password", "token", "secret")), path
 
 
 @pytest.mark.parametrize("bad", [
@@ -159,6 +192,19 @@ def test_auth_memory_backend_needs_no_database():
 ])
 def test_auth_schema_rejects(bad):
     assert helm("auth", "free.yaml", sets=[bad]).returncode != 0, bad
+
+
+@pytest.mark.parametrize("chart,bad", [
+    ("auth", "jwtTTL=1 hour"), ("workspace", "storeBackend=redis"), ("workspace", "postgres.sslMode=disable"),
+    ("workspace", "jwtSecret.name="), ("messaging", "storeBackend=redis"), ("messaging", "workspaceUrl=not a url"),
+    ("messaging", "internalClients[0]=Not_A_Label"), ("messaging", "notifyUrl=https://notification:8443"),
+    ("realtime-gateway", "storeBackend=postgres"), ("realtime-gateway", "redis.secretName="),
+    ("video", "storeBackend=postgres"), ("video", "jwtSecret.key="), ("video", "authUrl=https://auth:8443"), ("workspace", "authUrl=https://auth:8443"),
+    ("messaging", "authUrl=https://auth:8443"), ("realtime-gateway", "authUrl=https://auth:8443"), ("search", "messagingUrl=not a url"),
+    ("search", "storeBackend=memory"),
+])
+def test_addendum_a_schema_rejects(chart, bad):
+    assert helm(chart, "free.yaml", sets=[bad]).returncode != 0, bad
 
 
 @pytest.mark.parametrize("bad", ["productName=", "mailFrom=nobody", "internalClients[0]=Not_A_Label",
@@ -212,32 +258,37 @@ def test_env_matches_contract(chart):
     assert env["TENANT_NAME"]["value"] == "t1"
     assert env["PORT"]["value"] == "8443" and env["ADMIN_PORT"]["value"] == "9090"
     assert env["OTEL_EXPORTER_OTLP_ENDPOINT"]["value"] == "http://otel-collector:4318"
-    if chart == "auth":
-        ref = env["JWT_SECRET"]["valueFrom"]["secretKeyRef"]
-        assert ref == {"name": "auth-jwt", "key": "JWT_SECRET", "optional": False}
-        assert "value" not in env["JWT_SECRET"]
-        assert env["STORE_BACKEND"]["value"] == "postgres" and env["SETUP_TOKEN_TTL"]["value"] == "72h"
-        assert env["INTERNAL_CLIENTS"]["value"] == "tlm-tenant-operator.tlm-system.svc"
-        assert env["PASSWORD_BCRYPT_COST"]["value"] == "10" and env["DB_SSLMODE"]["value"] == "require"
-        assert env["GOMEMLIMIT"]["valueFrom"] == {"resourceFieldRef": {"resource": "limits.memory"}}
+    if "JWT_SECRET" in env:
+        assert env["JWT_SECRET"] == {"name": "JWT_SECRET", "valueFrom": {"secretKeyRef": {
+            "name": "auth-jwt", "key": "JWT_SECRET", "optional": False}}}
+    if chart in PG_SECRET:
+        assert env["STORE_BACKEND"]["value"] == "postgres" and env["DB_SSLMODE"]["value"] == "require"
         for name, key in {"DB_HOST": "host", "DB_PORT": "port", "DB_NAME": "database", "DB_USER": "username",
                           "DB_PASSWORD": "password"}.items():
-            assert env[name]["valueFrom"]["secretKeyRef"] == {"name": "pg-auth-app", "key": key}, name
+            assert env[name] == {"name": name, "valueFrom": {"secretKeyRef": {"name": PG_SECRET[chart], "key": key}}}
+    if chart in REDIS_CHARTS:
+        assert env["STORE_BACKEND"]["value"] == "redis"
+        for name, key in {"REDIS_HOST": "host", "REDIS_PORT": "port", "REDIS_PASSWORD": "password"}.items():
+            assert env[name] == {"name": name, "valueFrom": {"secretKeyRef": {"name": "redis-auth", "key": key}}}
+    if chart == "auth":
+        assert env["SETUP_TOKEN_TTL"]["value"] == "72h" and env["JWT_TTL"]["value"] == "1h"
+        assert env["INTERNAL_CLIENTS"]["value"] == "tlm-tenant-operator.tlm-system.svc"
+        assert env["PASSWORD_BCRYPT_COST"]["value"] == "10"
+        assert env["GOMEMLIMIT"]["valueFrom"] == {"resourceFieldRef": {"resource": "limits.memory"}}
+    if chart == "messaging":
+        assert env["WORKSPACE_URL"]["value"] == "https://workspace:8443"
+        assert env["REALTIME_URL"]["value"] == "https://realtime-gateway:8443"
+        assert env["INTERNAL_CLIENTS"]["value"] == "search"
+    if chart == "realtime-gateway":
+        assert env["INTERNAL_CLIENTS"]["value"] == "messaging"
+    if chart == "search":
+        assert env["MESSAGING_URL"]["value"] == "https://messaging:8443"
     if chart == "video":
         assert env["MAX_PARTICIPANTS"]["value"] == "50"
     if chart == "notification":
         assert env["SMTP_PORT"]["value"] == "1025"
         assert env["PRODUCT_NAME"]["value"] == "Nexus" and env["MAIL_FROM"]["value"] == "no-reply@example.com"
         assert env["INTERNAL_CLIENTS"]["value"] == "tlm-tenant-operator.tlm-system.svc"
-        assert env["STORE_BACKEND"]["value"] == "redis"
-        for name, key in {"REDIS_HOST": "host", "REDIS_PORT": "port", "REDIS_PASSWORD": "password"}.items():
-            assert env[name] == {"name": name, "valueFrom": {"secretKeyRef": {"name": "redis-auth", "key": key}}}
-
-
-def test_notification_memory_backend_reads_no_redis_secret():
-    r = helm("notification", "free.yaml", sets=["storeBackend=memory"])
-    assert r.returncode == 0, r.stderr
-    assert "REDIS_" not in r.stdout and "redis-auth" not in r.stdout
 
 
 def test_python_charts_get_tmp(chart):
@@ -253,6 +304,7 @@ RESOURCES = {
     "messaging": ("10m", "16Mi", "100m", "64Mi"),
     "realtime-gateway": ("10m", "16Mi", "100m", "64Mi"),
     "video": ("10m", "16Mi", "100m", "64Mi"),
+    "search": ("10m", "16Mi", "100m", "64Mi"),
     "workspace": ("10m", "64Mi", "150m", "160Mi"),
     "notification": ("10m", "64Mi", "150m", "160Mi"),
 }
@@ -291,7 +343,7 @@ def test_pod_anti_affinity_schema_is_closed(chart):
     assert r.returncode != 0 and "podAntiAffinity" in r.stderr
 
 
-@pytest.mark.parametrize("chart", ["workspace", "messaging"])
+@pytest.mark.parametrize("chart", ["workspace", "messaging", "search"])
 def test_no_features_contract(chart):
     # Decision 36: the features file is gone, so the chart renders no ConfigMap and the schema rejects `features`.
     objs, _ = render(chart, "free.yaml")
@@ -310,7 +362,8 @@ def test_free_plan_totals_fit_quota():
         r = objs["Deployment"]["spec"]["template"]["spec"]["containers"][0]["resources"]
         cpu_req += int(r["requests"]["cpu"][:-1]); mem_req += int(r["requests"]["memory"][:-2])
         cpu_lim += int(r["limits"]["cpu"][:-1]); mem_lim += int(r["limits"]["memory"][:-2])
-    assert (cpu_req, mem_req, cpu_lim, mem_lim) == (60, 192, 700, 576)
+    # Every service chart, search included (it is optOut on free once registered).
+    assert (cpu_req, mem_req, cpu_lim, mem_lim) == (70, 208, 800, 640)
     assert cpu_req <= 1000 and mem_req <= 1536 and cpu_lim <= 2000 and mem_lim <= 3072
 
 
@@ -324,6 +377,14 @@ def test_video_values_are_documented_defaults():
     assert (docs["notification"]["productName"], docs["notification"]["mailFrom"]) == ("Nexus", "no-reply@example.com")
     assert docs["notification"]["smtp"] == {"host": "mailpit.platform-mail.svc.cluster.local.", "port": 1025}
     assert docs["notification"]["redis"] == {"secretName": "redis-auth"}
+    assert docs["auth"]["jwtTTL"] == "1h"
+    for c in ("workspace", "messaging", "realtime-gateway", "video", "search"):
+        assert docs[c]["jwtSecret"] == docs["auth"]["jwtSecret"], c
+    for c in ("workspace", "messaging"):
+        assert docs[c]["storeBackend"] == "postgres" and docs[c]["postgres"] == {"secretName": f"pg-{c}-app", "sslMode": "require"}
+    for c in ("realtime-gateway", "video"):
+        assert docs[c]["storeBackend"] == "redis" and docs[c]["redis"] == docs["notification"]["redis"]
+    assert docs["messaging"]["internalClients"] == ["search"] and docs["realtime-gateway"]["internalClients"] == ["messaging"]
     assert docs["realtime-gateway"]["websocket"]["timeouts"] == {"request": "0s", "backendRequest": "0s"}
     for c, v in docs.items():
         assert v["tenantName"] == "" and v["replicaCount"] == 1
@@ -353,3 +414,14 @@ def test_failures(chart):
 def test_video_rejects_small_participant_cap():
     assert helm("video", "free.yaml", sets=["maxParticipants=1"]).returncode != 0
     assert helm("video", "free.yaml", sets=["maxParticipants=2"]).returncode == 0
+
+
+def test_search_mounts_no_database_secret():
+    # Owner answer QA1-A: search queries messaging and reads no pg-*-app or redis Secret, only the JWT key.
+    r = helm("search", "subscription.yaml")
+    assert r.returncode == 0, r.stderr
+    pod = yaml.safe_load_all(r.stdout)
+    deploy = next(d for d in pod if d and d["kind"] == "Deployment")
+    assert [v["secret"]["secretName"] for v in deploy["spec"]["template"]["spec"]["volumes"]] == ["search-tls"]
+    assert "pg-" not in r.stdout and "redis-auth" not in r.stdout
+    assert r.stdout.count("secretKeyRef") == 1

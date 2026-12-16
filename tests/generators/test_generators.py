@@ -16,7 +16,7 @@ import yaml
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CTX = os.environ.get("KUBE_CONTEXT", "kind-tlm")
-OPERATORS = ["auth", "workspace", "messaging", "realtime-gateway", "notification", "video", "redis", "postgres"]
+OPERATORS = ["auth", "workspace", "messaging", "realtime-gateway", "notification", "video", "search", "redis", "postgres"]
 PRESENT = [o for o in OPERATORS if (ROOT / "charts" / o / "values.schema.json").exists()]
 VERBS = ["create", "delete", "get", "list", "patch", "update", "watch"]
 

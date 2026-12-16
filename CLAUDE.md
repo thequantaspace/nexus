@@ -8,10 +8,11 @@ This repository is Nexus, a Slack-like team chat app. It's the reference app tha
 | --- | --- | --- | --- |
 | auth | Go | Postgres | postgres |
 | workspace | Python (FastAPI) | Postgres | auth, postgres |
-| messaging | Go | Postgres, Redis | auth, workspace, postgres, redis |
+| messaging | Go | Postgres | auth, workspace, postgres, redis |
 | realtime-gateway | Rust | Redis | auth, messaging, redis |
 | notification | Python | Redis (welcome-email dedupe claims) | auth, redis |
 | video | Rust | Redis | auth, redis |
+| search | Go | None (queries messaging; no database, owner answer Q1-A) | auth, messaging |
 
 ## Ground rules
 

@@ -280,6 +280,20 @@ func (s *Store) CompleteSetup(ctx context.Context, tokenHash, passwordHash []byt
 	return passThrough("complete setup", err)
 }
 
+// CredentialsByEmail implements store.UserStore.
+func (s *Store) CredentialsByEmail(ctx context.Context, email string) (store.Credentials, error) {
+	var c store.Credentials
+	err := s.pool.QueryRow(ctx, "SELECT id::text, role, state, password_hash FROM users WHERE email = $1",
+		strings.ToLower(email)).Scan(&c.ID, &c.Role, &c.State, &c.PasswordHash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return store.Credentials{}, store.ErrNotFound
+	}
+	if err != nil {
+		return store.Credentials{}, safe("read credentials", err)
+	}
+	return c, nil
+}
+
 // passThrough keeps the store's own errors and turns anything else into a value-free error.
 func passThrough(op string, err error) error {
 	for _, known := range []error{store.ErrNotFound, store.ErrAlreadyActive, store.ErrInvalidToken} {

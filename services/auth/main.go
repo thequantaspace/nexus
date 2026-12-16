@@ -12,8 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Command auth is the Nexus auth service. In milestone 8 it implements the admin bootstrap
-// (POST /users, GET /users/status, GET and POST /setup); /login and /validate still answer 501.
+// Command auth is the Nexus auth service: the admin bootstrap (POST /users, GET /users/status,
+// GET and POST /setup), sign-in (POST /login, which issues the HS256 session token) and
+// GET /validate.
 package main
 
 import (
@@ -33,6 +34,7 @@ import (
 
 	"github.com/thequantaspace/nexus/services/auth/internal/accounts"
 	"github.com/thequantaspace/nexus/services/auth/internal/config"
+	"github.com/thequantaspace/nexus/services/auth/internal/jwt"
 	"github.com/thequantaspace/nexus/services/auth/internal/server"
 	"github.com/thequantaspace/nexus/services/auth/internal/store"
 	"github.com/thequantaspace/nexus/services/auth/internal/store/memory"
@@ -77,8 +79,13 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	defer closeStore()
+	svcAccounts := &accounts.Service{Store: users, TokenTTL: cfg.SetupTokenTTL, BcryptCost: cfg.BcryptCost, Now: time.Now,
+		Hashing: accounts.NewHashing(), JWTSecret: []byte(cfg.JWTSecret), Tenant: cfg.Tenant, JWTTTL: cfg.JWTTTL}
+	// Before the listeners open, so no login pays for this hash outside a Hashing slot.
+	svcAccounts.PrepareDummyHash()
 	srv.MountAccounts(&server.Accounts{
-		Service:         &accounts.Service{Store: users, TokenTTL: cfg.SetupTokenTTL, BcryptCost: cfg.BcryptCost, Now: time.Now, Hashing: accounts.NewHashing()},
+		Service:         svcAccounts,
+		Verifier:        jwt.NewVerifier(cfg.JWTSecret, cfg.Tenant),
 		InternalClients: cfg.InternalClients,
 		Log:             log,
 	})

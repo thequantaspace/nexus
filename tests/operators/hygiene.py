@@ -33,7 +33,7 @@ def check_logs(require=True):
         size += len(p.stdout)
         if leaks_in_text(p.stdout):
             bad.append(d)
-    REC.check(S, f"no hook password in operator logs (8 operators and cnpg, {size} bytes, {n} passwords)", not bad, ",".join(bad))
+    REC.check(S, f"no hook password in operator logs ({len(OPERATORS)} operators and cnpg, {size} bytes, {n} passwords)", not bad, ",".join(bad))
 
 
 def check_output():

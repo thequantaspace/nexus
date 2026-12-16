@@ -13,12 +13,15 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Black-box contract test: every image honours the stub contract (design brief section 1).
-# Usage: hack/contract-test.sh [name ...]   (names are chart names; default all six)
-# Needs docker, openssl and curl. Certificates are throwaway and live in a temp dir.
+# Black-box contract test: every image honours the service contract (design brief section 1, Addendum A).
+# Usage: hack/contract-test.sh [name ...]   (names are chart names; default all seven)
+# Needs docker, openssl and curl. Certificates and the JWT key are throwaway and live in a temp dir.
+# Every service runs with STORE_BACKEND=memory and one JWT_SECRET. Each answer on 8443 must carry
+# X-Nexus-Service. Each service's protected route answers 401 without a token and its success code
+# with a token we mint here with openssl, as auth signs it (HS256, Addendum A.1).
 set -euo pipefail
 
-ALL=(auth workspace messaging realtime-gateway notification video)
+ALL=(auth workspace messaging realtime-gateway notification video search)
 NAMES=("$@"); [[ ${#NAMES[@]} -gt 0 ]] || NAMES=("${ALL[@]}")
 TMP=$(mktemp -d)
 CID=""
@@ -55,13 +58,44 @@ issue_client email "subjectAltName=email:$OPERATOR\nextendedKeyUsage=clientAuth\
 issue_client noeku "subjectAltName=DNS:$OPERATOR\n"
 LOOKALIKES=(bare uri email noeku)
 
+JWT_KEY=$(openssl rand -hex 32)
+b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+# An HS256 token for tenant "contract" (or $1), signed with $JWT_KEY (or $2). Never printed.
+mint() {
+  local tenant=${1:-contract} key=${2:-$JWT_KEY} now head body sig
+  now=$(date +%s)
+  head=$(printf '{"alg":"HS256","typ":"JWT"}' | b64url)
+  body=$(printf '{"iss":"nexus-auth","aud":"nexus","sub":"6f1c2b0e-8a4d-4c3e-9b7a-2d5e1f0a9c41","tenant":"%s","role":"workspace-admin","iat":%d,"exp":%d}' \
+    "$tenant" "$now" $((now + 600)) | b64url)
+  sig=$(printf '%s.%s' "$head" "$body" | openssl dgst -sha256 -mac HMAC -macopt "key:$key" -binary | b64url)
+  printf '%s.%s.%s' "$head" "$body" "$sig"
+}
+TOKEN=$(mint)
+
 blueprint() { [[ $1 == video ]] && echo video-calls || echo "$1"; }
-doc_route() {
+# A route that exists, for the 405 check (DELETE on it) and its metrics label.
+known_route() {
   case $1 in
-    auth) echo "POST /login" ;; workspace) echo "GET /channels" ;; messaging) echo "POST /messages" ;;
-    realtime-gateway) echo "POST /publish" ;; notification) echo "POST /notify" ;; video) echo "POST /rooms" ;;
+    auth) echo "/login" ;; workspace) echo "/channels" ;; messaging) echo "/messages" ;;
+    realtime-gateway) echo "/publish" ;; notification) echo "/welcome" ;; video) echo "/rooms" ;;
+    search) echo "/search" ;;
   esac
 }
+# The protected route: method, path, the code it answers with a valid token, and a JSON body.
+# realtime-gateway answers 101 to an authenticated upgrade. search has no store and messaging isn't
+# running here, so its authenticated answer is the 400 for a missing q (the token check comes first).
+# notification has no JWT route: POST /notify is removed (owner default QA3), so it answers 404.
+protected_route() {
+  case $1 in
+    auth) echo "GET /validate 200" ;;
+    workspace) echo "GET /channels 200" ;;
+    messaging) echo "GET /channels/4c1b9f5e-1f53-4c34-a4b8-50ab2a0f6b8e/messages 200" ;;
+    realtime-gateway) echo "GET /ws 101" ;;
+    video) echo "POST /rooms 201" ;;
+    search) echo "GET /search 400" ;;
+  esac
+}
+body_for() { [[ $1 == video ]] && echo '{"name":"contract"}' || echo '{}'; }
 
 for name in "${NAMES[@]}"; do
   bp=$(blueprint "$name")
@@ -71,11 +105,15 @@ for name in "${NAMES[@]}"; do
   openssl x509 -req -in srv.csr -CA ca.crt -CAkey ca.key -CAcreateserial -out tls/tls.crt -days 1 -extfile srv.ext 2>/dev/null
   cp ca.crt tls/ca.crt; chmod -R a+rX tls
 
-  # Milestone 8: auth needs a JWT key and an internal-client list; notification gets a closed SMTP port.
-  extra=()
+  # Every service gets the JWT key and the memory store. Peers point at a closed port: no call in
+  # this test reaches them. notification gets a closed SMTP port.
+  extra=(-e "JWT_SECRET=$JWT_KEY" -e STORE_BACKEND=memory)
   case $name in
-    auth) extra=(-e "JWT_SECRET=$(openssl rand -hex 32)" -e STORE_BACKEND=memory -e INTERNAL_CLIENTS=$OPERATOR) ;;
-    notification) extra=(-e INTERNAL_CLIENTS=$OPERATOR -e SMTP_HOST=127.0.0.1 -e SMTP_PORT=1) ;;
+    auth) extra+=(-e INTERNAL_CLIENTS=$OPERATOR) ;;
+    messaging) extra+=(-e WORKSPACE_URL=https://127.0.0.1:1 -e REALTIME_URL=https://127.0.0.1:1 -e INTERNAL_CLIENTS=search) ;;
+    realtime-gateway) extra+=(-e INTERNAL_CLIENTS=messaging) ;;
+    notification) extra+=(-e INTERNAL_CLIENTS=$OPERATOR -e SMTP_HOST=127.0.0.1 -e SMTP_PORT=1) ;;
+    search) extra+=(-e MESSAGING_URL=https://127.0.0.1:1) ;;
   esac
   CID=$(docker run -d --read-only --tmpfs /tmp --user 65532:65532 --cap-drop ALL --network host \
     -e TENANT_NAME=contract -e PORT=18443 -e ADMIN_PORT=19090 "${extra[@]}" \
@@ -94,15 +132,43 @@ for name in "${NAMES[@]}"; do
   check "$name" "plain HTTP on 8443 gets no success" bash -c "! curl -sf http://127.0.0.1:18443/healthz"
   check "$name" "TLS 1.2 refused" bash -c "! curl -sf --tls-max 1.2 --cacert ca.crt --cert client.crt --key client.key --resolve $bp:18443:127.0.0.1 https://$bp:18443/healthz"
 
-  read -r method path <<<"$(doc_route "$name")"
-  code=$(curl -s -o /dev/null -w '%{http_code}' -X "$method" --cacert ca.crt --cert client.crt --key client.key --resolve "$bp:18443:127.0.0.1" "https://$bp:18443$path" 2>/dev/null || true)
-  [[ $code == 501 ]] && ok "$name" "$method $path 501" || bad "$name" "$method $path got '$code', want 501"
-
+  # Every answer on 8443 names the service (Addendum A.1): the status line and the header, case-insensitive.
+  answer() { curl -s -D - -o /dev/null --max-time 3 --http1.1 --cacert ca.crt --cert client.crt --key client.key \
+    --resolve "$bp:18443:127.0.0.1" "$@" 2>/dev/null | tr -d '\r' || true; }
+  expect_answer() { # description, want code, curl args...
+    local d=$1 want=$2 hdrs got; shift 2
+    hdrs=$(answer "$@")
+    got=$(sed -n '1s/^HTTP\/[0-9.]* \([0-9]*\).*/\1/p' <<<"$hdrs")
+    [[ $got == "$want" ]] && ok "$name" "$d $want" || bad "$name" "$d got '$got', want $want"
+    grep -qix "x-nexus-service: $bp" <<<"$hdrs" && ok "$name" "$d names $bp" || bad "$name" "$d lacks X-Nexus-Service: $bp"
+    if [[ $want == 401 ]]; then
+      grep -qix "www-authenticate: Bearer" <<<"$hdrs" && ok "$name" "$d sends WWW-Authenticate" || bad "$name" "$d lacks WWW-Authenticate: Bearer"
+    fi
+  }
+  path=$(known_route "$name")
+  expect_answer "mTLS /healthz" 200 "https://$bp:18443/healthz"
   # A known path with the wrong method is a 405 labelled with its template. An unknown path is a 404 labelled unmatched.
-  code=$(curl -s -o /dev/null -w '%{http_code}' -X DELETE --cacert ca.crt --cert client.crt --key client.key --resolve "$bp:18443:127.0.0.1" "https://$bp:18443$path" 2>/dev/null || true)
-  [[ $code == 405 ]] && ok "$name" "DELETE $path 405" || bad "$name" "DELETE $path got '$code', want 405"
-  code=$(curl -s -o /dev/null -w '%{http_code}' --cacert ca.crt --cert client.crt --key client.key --resolve "$bp:18443:127.0.0.1" "https://$bp:18443/no-such-path" 2>/dev/null || true)
-  [[ $code == 404 ]] && ok "$name" "unknown path 404" || bad "$name" "unknown path got '$code', want 404"
+  expect_answer "DELETE $path" 405 -X DELETE "https://$bp:18443$path"
+  expect_answer "unknown path" 404 "https://$bp:18443/no-such-path"
+
+  if [[ $name == notification ]]; then
+    expect_answer "POST /notify (removed)" 404 -X POST "https://$bp:18443/notify"
+  else
+    read -r pmethod ppath pwant <<<"$(protected_route "$name")"
+    pbody=(-H 'Content-Type: application/json' -d "$(body_for "$name")")
+    [[ $pmethod == GET ]] && pbody=(-G)
+    upgrade=()
+    [[ $name == realtime-gateway ]] && upgrade=(-H 'Connection: Upgrade' -H 'Upgrade: websocket' \
+      -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==')
+    url="https://$bp:18443$ppath"
+    expect_answer "$pmethod $ppath without a token" 401 -X "$pmethod" "${pbody[@]}" "${upgrade[@]}" "$url"
+    expect_answer "$pmethod $ppath with another tenant's token" 401 -X "$pmethod" "${pbody[@]}" "${upgrade[@]}" \
+      -H "Authorization: Bearer $(mint other)" "$url"
+    expect_answer "$pmethod $ppath with a token from another key" 401 -X "$pmethod" "${pbody[@]}" "${upgrade[@]}" \
+      -H "Authorization: Bearer $(mint contract "$(openssl rand -hex 32)")" "$url"
+    expect_answer "$pmethod $ppath with a token" "$pwant" -X "$pmethod" "${pbody[@]}" "${upgrade[@]}" \
+      -H "Authorization: Bearer $TOKEN" "$url"
+  fi
 
   op=(--cacert ca.crt --cert operator.crt --key operator.key --resolve "$bp:18443:127.0.0.1")
   probe=(--cacert ca.crt --cert client.crt --key client.key --resolve "$bp:18443:127.0.0.1")
@@ -161,7 +227,8 @@ for name in "${NAMES[@]}"; do
     check "$name" "log holds no Redis password" bash -c "! docker logs $RCID 2>&1 | grep -qF $redis_pw"
     docker rm -f "$RCID" >/dev/null
   fi
-  # Neither service logs the admin's email or name.
+  # No service logs the JWT (Addendum A.1); auth and notification log neither the admin's email nor name.
+  check "$name" "log holds no JWT" bash -c "! docker logs $CID 2>&1 | grep -qF -e '${TOKEN##*.}' -e '$JWT_KEY'"
   if [[ $name == auth || $name == notification ]]; then
     check "$name" "log holds no admin email or name" bash -c "! docker logs $CID 2>&1 | grep -qwE 'admin@example\.com|Jane|Doe'"
   fi
@@ -172,7 +239,11 @@ for name in "${NAMES[@]}"; do
   series 404 unmatched && ok "$name" "404 counted with route=unmatched" || bad "$name" "404 not counted with route=unmatched"
   untagged=$(grep -v '^#' <<<"$metrics" | grep -vc 'tenant="contract"' || true)
   [[ -n $metrics && $untagged == 0 ]] && ok "$name" "every /metrics series has tenant=contract" || bad "$name" "series without tenant: $untagged"
-  grep -q "http_requests_total{.*code=\"501\".*} 1" <<<"$metrics" && ok "$name" "501 counted" || bad "$name" "501 not counted"
+  # Addendum A: no 501 is left anywhere.
+  ! grep -q 'code="501"' <<<"$metrics" && ok "$name" "no 501 counted" || bad "$name" "a 501 was counted"
+  if [[ $name != notification ]]; then
+    grep -q "http_requests_total{.*code=\"401\".*}" <<<"$metrics" && ok "$name" "401 counted" || bad "$name" "401 not counted"
+  fi
 
   start=$SECONDS
   docker stop -t 20 "$CID" >/dev/null

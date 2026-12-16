@@ -1,0 +1,29 @@
+# Copyright 2026 The Nexus Authors
+# SPDX-License-Identifier: Apache-2.0
+# An optional blueprint: it lives outside blueprints/, so `make install-blueprints` and the TLM contract
+# fixtures skip it, and the default catalog stays at eight. Register it on demand, after the search
+# operator (and so the SearchService CRD) is installed:
+#   kubectl apply --server-side -f blueprints/extra/search.yaml
+apiVersion: tlm.quantaspace.com/v1alpha1
+kind: ServiceBlueprint
+metadata:
+  name: search
+spec:
+  target:
+    apiVersion: nexus.quantaspace.com/v1alpha1
+    kind: SearchService
+  # auth for the auth-jwt key, messaging for the query; search keeps no data (Q1-A, ADR 0001 decision 79).
+  dependsOn: [auth, messaging]
+  eligibility:
+    plans: [free, subscription]
+  defaultEnablement: optOut
+  valueMapping:
+    tenantName: tenant.name
+    replicaCount: plan.replicas
+    autoscaling: plan.autoscaling
+    podDisruptionBudget: plan.pdb
+    podAntiAffinity: plan.pdb
+  readiness:
+    condition: Deployed
+  ingress:
+    - {path: /search, pathType: Exact, servicePort: 8443}

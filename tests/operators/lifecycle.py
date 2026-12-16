@@ -49,7 +49,7 @@ def _video_100(ns):
 
 
 KINDS = [Kind(b, "free", "free", _set(["replicaCount"], 2), _deploy_replicas(b, 2), "replicaCount 1 -> 2")
-         for b in ("auth", "workspace", "messaging", "realtime-gateway", "notification")]
+         for b in ("auth", "workspace", "messaging", "realtime-gateway", "notification", "search")]
 KINDS += [
     # video-calls has no free golden; the subscription golden, then the 100 participants golden.
     Kind("video-calls", "subscription", "subscription-video", _set(["maxParticipants"], 100), _video_100,

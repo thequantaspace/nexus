@@ -15,7 +15,6 @@
 
 import asyncio
 import contextlib
-import dataclasses
 import functools
 import json
 import logging
@@ -32,10 +31,15 @@ from uvicorn.protocols.http.h11_impl import H11Protocol
 
 from workspace.app import SERVICE, Readiness, create_admin_app, create_app
 from workspace.config import Config, ConfigError
+from workspace.store import MemoryStore, StoreUnavailable, WorkspaceStore
 from workspace.telemetry import Telemetry
 
 DRAIN_SECONDS = 5
 GRACE_SECONDS = 10
+# Postgres may still be starting when we do (the blueprint orders the CRs, not the pods), so we
+# retry the connection and migration for up to about two minutes before giving up.
+OPEN_ATTEMPTS = 60
+OPEN_RETRY_SECONDS = 2
 
 log = logging.getLogger(SERVICE)
 
@@ -124,11 +128,31 @@ def build_servers(config: Config, service_app: ASGIApp, admin_app: ASGIApp) -> l
     return [Server(service), Server(admin)]
 
 
+async def open_store(config: Config) -> WorkspaceStore:
+    if config.database is None:
+        return MemoryStore()
+    from workspace.postgres import PostgresStore  # asyncpg loads only for the postgres backend
+
+    for attempt in range(1, OPEN_ATTEMPTS + 1):
+        try:
+            return await PostgresStore.open(config.database)
+        except StoreUnavailable as err:
+            # The reason is an SQLSTATE or an error class: no password, no query.
+            log.warning(
+                "store not ready", extra={"fields": {"attempt": attempt, "error": str(err)}}
+            )
+            if attempt == OPEN_ATTEMPTS:
+                raise
+            await asyncio.sleep(OPEN_RETRY_SECONDS)
+    raise AssertionError("unreachable")
+
+
 async def run(config: Config, telemetry: Telemetry) -> None:
-    readiness = Readiness()
+    store = await open_store(config)
+    readiness = Readiness(store=store)
     servers = build_servers(
         config,
-        create_app(config, telemetry, readiness),
+        create_app(config, telemetry, readiness, store),
         create_admin_app(readiness, telemetry),
     )
     loop = asyncio.get_running_loop()
@@ -158,6 +182,7 @@ async def run(config: Config, telemetry: Telemetry) -> None:
     for server in servers:
         server.should_exit = True
     await asyncio.gather(*tasks)
+    await store.close()
     await asyncio.to_thread(telemetry.shutdown)
     log.info("stopped")
 
@@ -169,7 +194,7 @@ def main() -> int:
     except ConfigError as err:
         log.error("invalid configuration", extra={"fields": {"error": str(err)}})
         return 1
-    log.info("startup config", extra={"fields": {"config": dataclasses.asdict(config)}})
+    log.info("startup config", extra={"fields": {"config": config.loggable()}})
     telemetry = Telemetry(SERVICE, config.tenant_name, config.otlp_endpoint)
     try:
         asyncio.run(run(config, telemetry))

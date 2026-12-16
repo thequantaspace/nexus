@@ -134,6 +134,17 @@ func (s *Store) CompleteSetup(_ context.Context, tokenHash, passwordHash []byte,
 	return store.ErrInvalidToken
 }
 
+// CredentialsByEmail implements store.UserStore.
+func (s *Store) CredentialsByEmail(_ context.Context, email string) (store.Credentials, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u, ok := s.byEmail[strings.ToLower(email)]
+	if !ok {
+		return store.Credentials{}, store.ErrNotFound
+	}
+	return store.Credentials{ID: u.ID, Role: u.Role, State: u.State, PasswordHash: append([]byte(nil), u.passwordHash...)}, nil
+}
+
 func (s *Store) userByID(id string) *user {
 	for _, u := range s.byKey {
 		if u.ID == id {

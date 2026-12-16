@@ -25,6 +25,7 @@ import (
 
 // Telemetry bundles the two metric families and the tracer for one service.
 type Telemetry struct {
+	Tenant   string
 	Registry *prometheus.Registry
 	Requests *prometheus.CounterVec
 	Duration *prometheus.HistogramVec
@@ -56,7 +57,7 @@ func New(tenant, service string, opts ...sdktrace.TracerProviderOption) *Telemet
 	)
 	tp := sdktrace.NewTracerProvider(append(opts, sdktrace.WithResource(res))...)
 	return &Telemetry{
-		Registry: reg, Requests: requests, Duration: duration,
+		Tenant: tenant, Registry: reg, Requests: requests, Duration: duration,
 		Tracer: tp.Tracer(service), Provider: tp,
 	}
 }

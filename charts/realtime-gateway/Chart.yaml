@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 apiVersion: v2
 name: realtime-gateway
-description: The Nexus realtime-gateway stub service. It serves the platform contract and returns 501 for every business endpoint.
+description: The Nexus realtime-gateway service. It serves the platform contract and verifies auth's JWT on every business endpoint.
 type: application
 version: 0.1.0
 appVersion: "0.1.0"

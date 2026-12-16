@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Image for the Rust stub service. Build context: this directory.
+# Image for the Rust service. Build context: this directory.
 # rust:1.100.0-slim-trixie and gcr.io/distroless/cc-debian13:nonroot, both pinned by digest.
 # Both are Debian 13, so the glibc matches.
 FROM rust:1.100.0-slim-trixie@sha256:24516ae4487ab804e3db145c93f7240e58e225587ab9b7c62ea31a218727bf67 AS build

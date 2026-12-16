@@ -60,8 +60,25 @@ spec:
               value: "9090"
             - name: OTEL_EXPORTER_OTLP_ENDPOINT
               value: {{ .Values.otel.endpoint | quote }}
-            - name: AUTH_URL
-              value: {{ .Values.authUrl | quote }}
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.jwtSecret.name | quote }}
+                  key: {{ .Values.jwtSecret.key | quote }}
+                  optional: false
+            - name: INTERNAL_CLIENTS
+              value: {{ join "," .Values.internalClients | quote }}
+            - name: STORE_BACKEND
+              value: {{ .Values.storeBackend | quote }}
+            {{- if eq .Values.storeBackend "redis" }}
+            {{- range $name, $key := dict "REDIS_HOST" "host" "REDIS_PORT" "port" "REDIS_PASSWORD" "password" }}
+            - name: {{ $name }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.redis.secretName | quote }}
+                  key: {{ $key }}
+            {{- end }}
+            {{- end }}
           livenessProbe:
             httpGet:
               path: /healthz
