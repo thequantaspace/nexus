@@ -16,7 +16,7 @@ Handles users, logins and tokens for one tenant. Every other service depends on 
 
 Every response on 8443, including the mux's 404 and 405, carries `X-Nexus-Service: auth`, so a caller can tell which service answered.
 
-`POST /users` and `GET /users/status` implement TLM's onboarding contract, version 1: the `provisionAdmin` and `adminStatus` hooks in our blueprint. They have no route (decision 33). On 8443, they serve only an internal client, which the chart sets to `tlm-tenant-operator.tlm-system.svc`. Every other client, including the shared Gateway's `tlm-gateway` and other tenant services, gets `403 {"error":"forbidden_client"}`.
+`POST /users` and `GET /users/status` implement TLM's onboarding contract, version 1: the `provisionAdmin` and `adminStatus` hooks in our blueprint. They have no route. On 8443, they serve only an internal client, which the chart sets to `tlm-tenant-operator.tlm-system.svc`. Every other client, including the shared Gateway's `tlm-gateway` and other tenant services, gets `403 {"error":"forbidden_client"}`.
 
 ### `POST /users`
 
@@ -170,7 +170,7 @@ spec:
   ingress:
     - {path: /login, pathType: Exact, servicePort: 8443}
     - {path: /setup, pathType: Exact, servicePort: 8443}
-  # TLM creates this Secret with a random value before it creates the AuthService (decision 26).
+  # TLM creates this Secret with a random value before it creates the AuthService.
   generatedSecrets:
     - {name: auth-jwt, key: JWT_SECRET}
   # The onboarding hooks TLM calls over mutual TLS to bootstrap the first admin. Neither path is routed.
@@ -181,6 +181,6 @@ spec:
 
 TLM never names auth. It finds the admin bootstrap through `onboarding`: it calls `provisionAdmin` once the Tenant is TenantReady and `GET https://<host>/setup` returns 200 through the tenant route, and it builds the setup link `https://<host>/setup?token=<token>` from `setupPath`. It creates `auth-jwt` from `generatedSecrets`.
 
-We route only the endpoints a browser or the public API needs, each to port 8443 (decision 33), and we map `podDisruptionBudget` and `podAntiAffinity` from `plan.pdb` (decision 32).
+We route only the endpoints a browser or the public API needs, each to port 8443, and we map `podDisruptionBudget` and `podAntiAffinity` from `plan.pdb`.
 
 The validating webhook rejects disabling `auth` on a Tenant, because every other service depends on it.
