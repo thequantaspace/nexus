@@ -2,7 +2,7 @@
 
 We deploy the realtime-gateway service here: the tenant's WebSocket fan-out, over the tenant's Redis pub/sub. It serves the platform contract (mTLS on 8443, `/healthz`, `/readyz`, `/metrics` on 9090) and verifies the caller's HS256 JWT before it upgrades a socket. See `docs/realtime-gateway.md`.
 
-Users don't install this chart by hand. The Helm operator from M5 installs it from the `realtime-gateway` blueprint. We install it directly only to verify it, for example with `make chart-test`.
+Users don't install this chart by hand. The Helm operator installs it from the `realtime-gateway` blueprint. We install it directly only to verify it, for example with `make chart-test`.
 
 ## In-cluster names
 
@@ -27,7 +27,7 @@ Users don't install this chart by hand. The Helm operator from M5 installs it fr
 | `internalClients` | `[messaging]` | Client certificate DNS SANs allowed on the internal `POST /publish` (env `INTERNAL_CLIENTS`, comma-joined). Empty allows nobody. |
 | `storeBackend` | `redis` | `redis` in a tenant; `memory` only for tests (env `STORE_BACKEND`). `memory` reads no Redis Secret. |
 | `redis.secretName` | `redis-auth` | The redis chart's Secret. Its `host`, `port` and `password` keys become `REDIS_HOST`, `REDIS_PORT` and `REDIS_PASSWORD`. We connect over TLS with this pod's own certificate. |
-| `websocket.timeouts.request` | `"0s"` | Carried for the service doc. Nothing renders it in M4; the route belongs to the tenant operator (M6). |
+| `websocket.timeouts.request` | `"0s"` | Carried for the service doc. Nothing in this chart renders it; the route belongs to the tenant operator. |
 | `websocket.timeouts.backendRequest` | `"0s"` | Same as above. |
 | `image.repository` | `nexus-realtime-gateway` | Image repository. |
 | `image.tag` | `""` | Image tag. Empty uses the chart `appVersion`. |
@@ -35,6 +35,6 @@ Users don't install this chart by hand. The Helm operator from M5 installs it fr
 | `otel.endpoint` | `http://otel-collector:4318` | OTLP/HTTP endpoint for traces. |
 | `podDisruptionBudget.enabled` | `false` | Renders a PodDisruptionBudget. |
 | `podDisruptionBudget.minAvailable` | `1` | PDB minimum available. |
-| `podAntiAffinity.enabled` | `false` | Adds preferred pod anti-affinity by hostname (decision 32). |
-| `resources.requests` | `cpu: 10m, memory: 16Mi` | Sized from measured stub use (decision 30). |
-| `resources.limits` | `cpu: 100m, memory: 64Mi` | Sized from measured stub use (decision 30). |
+| `podAntiAffinity.enabled` | `false` | Adds preferred pod anti-affinity by hostname. |
+| `resources.requests` | `cpu: 10m, memory: 16Mi` | Sized from measured use. |
+| `resources.limits` | `cpu: 100m, memory: 64Mi` | Sized from measured use. |

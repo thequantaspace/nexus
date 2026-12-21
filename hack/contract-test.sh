@@ -13,12 +13,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Black-box contract test: every image honours the service contract (design brief section 1, Addendum A).
+# Black-box contract test: every image honours the service contract.
 # Usage: hack/contract-test.sh [name ...]   (names are chart names; default all seven)
 # Needs docker, openssl and curl. Certificates and the JWT key are throwaway and live in a temp dir.
 # Every service runs with STORE_BACKEND=memory and one JWT_SECRET. Each answer on 8443 must carry
 # X-Nexus-Service. Each service's protected route answers 401 without a token and its success code
-# with a token we mint here with openssl, as auth signs it (HS256, Addendum A.1).
+# with a token we mint here with openssl, as auth signs it (HS256).
 set -euo pipefail
 
 ALL=(auth workspace messaging realtime-gateway notification video search)
@@ -42,7 +42,7 @@ openssl req -x509 -newkey rsa:2048 -nodes -keyout rogue.key -out rogue.crt -subj
 openssl req -newkey rsa:2048 -nodes -keyout client.key -out client.csr -subj /CN=probe 2>/dev/null
 printf 'subjectAltName=DNS:probe\nextendedKeyUsage=clientAuth\n' > client.ext
 openssl x509 -req -in client.csr -CA ca.crt -CAkey ca.key -CAcreateserial -out client.crt -days 1 -extfile client.ext 2>/dev/null
-# The tenant operator's identity (brief section 3.1): the only client allowed on the internal onboarding endpoints.
+# The tenant operator's identity: the only client allowed on the internal onboarding endpoints.
 # The look-alikes carry the right value where it must not count: the old bare name as a DNS SAN, the
 # right name as a URI or email SAN (with the right CN), and the right DNS SAN without the clientAuth EKU.
 OPERATOR=tlm-tenant-operator.tlm-system.svc
@@ -84,7 +84,7 @@ known_route() {
 # The protected route: method, path, the code it answers with a valid token, and a JSON body.
 # realtime-gateway answers 101 to an authenticated upgrade. search has no store and messaging isn't
 # running here, so its authenticated answer is the 400 for a missing q (the token check comes first).
-# notification has no JWT route: POST /notify is removed (owner default QA3), so it answers 404.
+# notification has no JWT route: POST /notify is removed, so it answers 404.
 protected_route() {
   case $1 in
     auth) echo "GET /validate 200" ;;
@@ -120,7 +120,7 @@ for name in "${NAMES[@]}"; do
     -e OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:1 -v "$TMP/tls:/etc/nexus/tls:ro" "nexus-$name:dev")
   for _ in $(seq 40); do curl -sf http://127.0.0.1:19090/readyz >/dev/null 2>&1 && break; sleep 0.25; done
 
-  # Decision 36: no service reads a features file, so the container starts without /etc/nexus/config.
+  # No service reads a features file, so the container starts without /etc/nexus/config.
   check "$name" "startup log names no features file" bash -c "! docker logs $CID 2>&1 | grep -qi features"
 
   mtls=(curl -sf --cacert ca.crt --cert client.crt --key client.key --resolve "$bp:18443:127.0.0.1")
@@ -132,7 +132,7 @@ for name in "${NAMES[@]}"; do
   check "$name" "plain HTTP on 8443 gets no success" bash -c "! curl -sf http://127.0.0.1:18443/healthz"
   check "$name" "TLS 1.2 refused" bash -c "! curl -sf --tls-max 1.2 --cacert ca.crt --cert client.crt --key client.key --resolve $bp:18443:127.0.0.1 https://$bp:18443/healthz"
 
-  # Every answer on 8443 names the service (Addendum A.1): the status line and the header, case-insensitive.
+  # Every answer on 8443 names the service: the status line and the header, case-insensitive.
   answer() { curl -s -D - -o /dev/null --max-time 3 --http1.1 --cacert ca.crt --cert client.crt --key client.key \
     --resolve "$bp:18443:127.0.0.1" "$@" 2>/dev/null | tr -d '\r' || true; }
   expect_answer() { # description, want code, curl args...
@@ -212,7 +212,7 @@ for name in "${NAMES[@]}"; do
     got=$(body_of "${body/admin@example.com/a,b@example.com}")
     [[ $got == 400 ]] && ok "$name" "POST /welcome to a,b@example.com 400" || bad "$name" "POST /welcome to a,b@example.com got '$got', want 400"
     expect_code "$name" "POST /welcome with no SMTP server" 502 "${welcome[@]}" "${op[@]}" "https://$bp:18443/welcome"
-    # H1: with the redis backend and no Redis, nothing is sent and the answer is a retryable 503.
+    # With the redis backend and no Redis, nothing is sent and the answer is a retryable 503.
     redis_pw=$(openssl rand -hex 16)
     RCID=$(docker run -d --read-only --tmpfs /tmp --user 65532:65532 --cap-drop ALL --network host \
       -e TENANT_NAME=contract -e PORT=28443 -e ADMIN_PORT=29090 -e INTERNAL_CLIENTS=$OPERATOR \
@@ -227,7 +227,7 @@ for name in "${NAMES[@]}"; do
     check "$name" "log holds no Redis password" bash -c "! docker logs $RCID 2>&1 | grep -qF $redis_pw"
     docker rm -f "$RCID" >/dev/null
   fi
-  # No service logs the JWT (Addendum A.1); auth and notification log neither the admin's email nor name.
+  # No service logs the JWT; auth and notification log neither the admin's email nor name.
   check "$name" "log holds no JWT" bash -c "! docker logs $CID 2>&1 | grep -qF -e '${TOKEN##*.}' -e '$JWT_KEY'"
   if [[ $name == auth || $name == notification ]]; then
     check "$name" "log holds no admin email or name" bash -c "! docker logs $CID 2>&1 | grep -qwE 'admin@example\.com|Jane|Doe'"
@@ -239,7 +239,7 @@ for name in "${NAMES[@]}"; do
   series 404 unmatched && ok "$name" "404 counted with route=unmatched" || bad "$name" "404 not counted with route=unmatched"
   untagged=$(grep -v '^#' <<<"$metrics" | grep -vc 'tenant="contract"' || true)
   [[ -n $metrics && $untagged == 0 ]] && ok "$name" "every /metrics series has tenant=contract" || bad "$name" "series without tenant: $untagged"
-  # Addendum A: no 501 is left anywhere.
+  # No route answers 501.
   ! grep -q 'code="501"' <<<"$metrics" && ok "$name" "no 501 counted" || bad "$name" "a 501 was counted"
   if [[ $name != notification ]]; then
     grep -q "http_requests_total{.*code=\"401\".*}" <<<"$metrics" && ok "$name" "401 counted" || bad "$name" "401 not counted"

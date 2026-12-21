@@ -38,7 +38,7 @@ KIND_OF = {
     "redis": ("RedisInstance", "redisinstances"),
     "postgres": ("PostgresInstance", "postgresinstances"),
 }
-# Optional blueprints live in blueprints/extra/ and are registered on demand (milestone 10), so the suite
+# Optional blueprints live in blueprints/extra/ and are registered on demand, so the suite
 # never expects them in the cluster. Their operators and kinds are installed and tested like the rest.
 EXTRA = {"search"}
 # The default catalog: what `make install-blueprints` registers and what a tenant-shaped run deploys.
@@ -227,7 +227,7 @@ def ensure_generated_secrets(ns: str, bp: str):
                    "data": {gs["key"]: base64.b64encode(value.encode()).decode()}})
 
 
-# Blueprints whose CRs we create only after their dependsOn chain is Ready, as TLM orders them (Addendum A):
+# Blueprints whose CRs we create only after their dependsOn chain is Ready, as TLM orders them:
 # every service now reads a pg-<app>-app or redis-auth hook Secret, or calls a service that does. The data
 # stores have no dependencies. This makes `make operator-test` slower (risk R5).
 NEEDS_DEPENDENCIES = {bp for bp in KIND_OF if bp not in HOOK_SECRETS}

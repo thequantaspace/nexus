@@ -21,7 +21,7 @@
 set -euo pipefail
 
 CLUSTER_NAME="${CLUSTER_NAME:-tlm}"
-# Default host: the Docker bridge resolver on this VM refuses Go's DNS queries, so module downloads fail on the bridge.
+# Default host: on some hosts the Docker bridge resolver refuses Go's DNS queries, so module downloads fail on the bridge.
 DOCKER_BUILD_NETWORK="${DOCKER_BUILD_NETWORK:-host}"
 KIND_LOAD="${KIND_LOAD:-1}"
 ALL=(auth workspace messaging realtime-gateway notification video search)

@@ -112,7 +112,7 @@ class Instrumentation:
             nonlocal status
             if message["type"] == "http.response.start":
                 status = message["status"]
-                # The routing proof (Addendum A.1): every answer on 8443 names its service,
+                # The routing proof: every answer on 8443 names its service,
                 # the framework's own 404 and 405 included.
                 message = {**message, "headers": [*message.get("headers", []), SERVICE_HEADER]}
             await send(message)

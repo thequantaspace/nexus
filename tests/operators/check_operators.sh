@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Copyright 2026 The Nexus Authors
 # SPDX-License-Identifier: Apache-2.0
-# Brief 7, extended in milestone 10: the nine operator Deployments are Available and the nine CRDs Established;
+# The nine operator Deployments are Available and the nine CRDs Established;
 # the eight default blueprints are present; blueprints/ holds eight files plus the optional extra/search.yaml;
 # and search is not registered, because it is registered on demand only.
 set -uo pipefail

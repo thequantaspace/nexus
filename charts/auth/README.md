@@ -2,7 +2,7 @@
 
 We deploy the auth service here: users, setup links and sign-in, kept in the tenant's Postgres (`pg-auth-app`). `POST /login` issues the HS256 JWT that every other service verifies with the same `auth-jwt` key. It serves the platform contract (mTLS on 8443, `/healthz`, `/readyz`, `/metrics` on 9090). See `docs/auth.md`.
 
-Users don't install this chart by hand. The Helm operator from M5 installs it from the `auth` blueprint. We install it directly only to verify it, for example with `make chart-test`.
+Users don't install this chart by hand. The Helm operator installs it from the `auth` blueprint. We install it directly only to verify it, for example with `make chart-test`.
 
 ## In-cluster names
 
@@ -37,6 +37,6 @@ Users don't install this chart by hand. The Helm operator from M5 installs it fr
 | `image.tag` | `""` | Image tag. Empty uses the chart `appVersion`. |
 | `image.pullPolicy` | `IfNotPresent` | Image pull policy. |
 | `otel.endpoint` | `http://otel-collector:4318` | OTLP/HTTP endpoint for traces. |
-| `podAntiAffinity.enabled` | `false` | Adds preferred pod anti-affinity by hostname (decision 32). |
-| `resources.requests` | `cpu: 10m, memory: 16Mi` | Sized from measured stub use (decision 30). |
-| `resources.limits` | `cpu: 100m, memory: 64Mi` | Sized from measured stub use (decision 30). |
+| `podAntiAffinity.enabled` | `false` | Adds preferred pod anti-affinity by hostname. |
+| `resources.requests` | `cpu: 10m, memory: 16Mi` | Sized from measured use. |
+| `resources.limits` | `cpu: 100m, memory: 64Mi` | Sized from measured use. |

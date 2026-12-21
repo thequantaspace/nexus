@@ -33,7 +33,7 @@ import (
 	"github.com/thequantaspace/nexus/services/auth/internal/store"
 )
 
-// Password policy (brief A13): 12 to 72 bytes of UTF-8, not only whitespace. 72 is bcrypt's limit.
+// Password policy: 12 to 72 bytes of UTF-8, not only whitespace. 72 is bcrypt's limit.
 const (
 	MinPasswordBytes = 12
 	MaxPasswordBytes = 72

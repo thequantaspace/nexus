@@ -78,7 +78,7 @@ class Database:
 @dataclass(frozen=True)
 class Config:
     tenant_name: str
-    # The HS256 key from auth-jwt, as given (Addendum A.1). Never logged.
+    # The HS256 key from auth-jwt, as given. Never logged.
     jwt_secret: str = field(default="", repr=False)
     port: int = 8443
     admin_port: int = 9090

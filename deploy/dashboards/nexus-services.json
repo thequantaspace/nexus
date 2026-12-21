@@ -118,7 +118,7 @@
       "id": 2,
       "type": "timeseries",
       "title": "Error rate (code >= 500)",
-      "description": "Share of requests answered with a 5xx code, by service. 501 stubs are included here.",
+      "description": "Share of requests answered with a 5xx code, by service. 501 responses are included here.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -166,8 +166,8 @@
     {
       "id": 3,
       "type": "timeseries",
-      "title": "501 stub calls",
-      "description": "Requests to documented endpoints that the M4 stubs answer with 501 Not Implemented.",
+      "title": "501 Not Implemented responses",
+      "description": "Requests to documented endpoints answered with 501 Not Implemented.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -216,7 +216,7 @@
       "id": 4,
       "type": "timeseries",
       "title": "Real 5xx (excluding 501)",
-      "description": "5xx responses other than the expected 501 from stubs. This should stay at zero.",
+      "description": "5xx responses other than 501. This should stay at zero.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -390,7 +390,7 @@
     {
       "id": 8,
       "type": "row",
-      "title": "Admin bootstrap (milestone 8)",
+      "title": "Admin bootstrap",
       "collapsed": false,
       "gridPos": {
         "x": 0,

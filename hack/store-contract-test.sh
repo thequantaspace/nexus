@@ -13,7 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# The Postgres store contract suites against a real Postgres (brief section 6.2): auth's UserStore,
+# The Postgres store contract suites against a real Postgres: auth's UserStore,
 # messaging's MessageStore and workspace's WorkspaceStore. Each runs the same suite as its memory
 # store, plus the postgres package's own tests, with a missing database counted as a failure. The
 # workspace suite drops and recreates its tables, which is why it only ever sees this throwaway

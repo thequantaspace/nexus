@@ -2,7 +2,7 @@
 Copyright 2026 The Nexus Authors
 SPDX-License-Identifier: Apache-2.0
 
-redis sends every client to the primary, redis-0. Nothing promotes a replica (decision 31).
+redis sends every client to the primary, redis-0. Nothing promotes a replica.
 redis-headless gives replication and scraping a name per pod.
 */ -}}
 apiVersion: v1

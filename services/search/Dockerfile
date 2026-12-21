@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Image for the Go stub service. Build context: this directory.
+# Image for the Go service. Build context: this directory.
 # golang:1.27.5 and gcr.io/distroless/static-debian12:nonroot, both pinned by digest.
 FROM golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb AS build
 ENV GOTOOLCHAIN=local CGO_ENABLED=0

@@ -2,7 +2,7 @@
 
 We deploy the messaging service here: channel messages, kept in the tenant's Postgres (`pg-messaging-app`). It serves the platform contract (mTLS on 8443, `/healthz`, `/readyz`, `/metrics` on 9090) and verifies the caller's HS256 JWT on every business endpoint. See `docs/messaging.md`.
 
-Users don't install this chart by hand. The Helm operator from M5 installs it from the `messaging` blueprint. We install it directly only to verify it, for example with `make chart-test`.
+Users don't install this chart by hand. The Helm operator installs it from the `messaging` blueprint. We install it directly only to verify it, for example with `make chart-test`.
 
 ## In-cluster names
 
@@ -36,10 +36,10 @@ Users don't install this chart by hand. The Helm operator from M5 installs it fr
 | `otel.endpoint` | `http://otel-collector:4318` | OTLP/HTTP endpoint for traces. |
 | `podDisruptionBudget.enabled` | `false` | Renders a PodDisruptionBudget. |
 | `podDisruptionBudget.minAvailable` | `1` | PDB minimum available. |
-| `podAntiAffinity.enabled` | `false` | Adds preferred pod anti-affinity by hostname (decision 32). |
-| `resources.requests` | `cpu: 10m, memory: 16Mi` | Sized from measured stub use (decision 30). |
-| `resources.limits` | `cpu: 100m, memory: 64Mi` | Sized from measured stub use (decision 30). |
+| `podAntiAffinity.enabled` | `false` | Adds preferred pod anti-affinity by hostname. |
+| `resources.requests` | `cpu: 10m, memory: 16Mi` | Sized from measured use. |
+| `resources.limits` | `cpu: 100m, memory: 64Mi` | Sized from measured use. |
 
 ## No features file
 
-The chart takes no `features` values and renders no ConfigMap. Until milestone 6 it wrote a `features.json` ConfigMap, mounted at `/etc/nexus/config` and read through `FEATURES_FILE`, whose only key was the cross-tenant communication flag. Decision 36 takes that feature out of scope, so we removed the whole contract instead of keeping an empty file: the service no longer reads `FEATURES_FILE`, and the strict schema rejects a `features` key. If a later design brings per-tenant feature settings back, it defines a new contract.
+The chart takes no `features` values and renders no ConfigMap. The service reads no features file, and the strict schema rejects a `features` key. If we add per-tenant feature settings later, they get a new contract.

@@ -53,7 +53,7 @@ pub struct Config {
     pub tls_dir: PathBuf,
     pub otlp_endpoint: String,
     pub max_participants: u32,
-    /// The HS256 key from auth-jwt, used as its UTF-8 bytes (Addendum A.1).
+    /// The HS256 key from auth-jwt, used as its UTF-8 bytes.
     pub jwt_secret: Secret,
     pub backend: Backend,
 }

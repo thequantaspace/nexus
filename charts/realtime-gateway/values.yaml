@@ -12,8 +12,8 @@ autoscaling:
   minReplicas: 2
   maxReplicas: 10
   targetCPUUtilizationPercentage: 70
-# The route belongs to the tenant operator (M6) and the mechanism is unsettled (decision 14).
-# We carry these values because the service doc lists them, and nothing renders them in M4.
+# The route belongs to the tenant operator. We carry these values because the service doc lists them;
+# nothing in this chart renders them.
 websocket:
   timeouts:
     request: "0s"
@@ -38,7 +38,7 @@ redis:
 podDisruptionBudget:
   enabled: false
   minAvailable: 1
-# Preferred spread by hostname (decision 32). Off on the free plan, where a tenant has one replica.
+# Preferred spread by hostname. Off on the free plan, where a tenant has one replica.
 podAntiAffinity:
   enabled: false
 image:
@@ -49,7 +49,7 @@ image:
 otel:
   endpoint: http://otel-collector:4318
 
-# Decision 30: sized from measured stub use. They fit the free plan's LimitRange.
+# Sized from measured use. They fit the free plan's LimitRange.
 resources:
   requests:
     cpu: 10m
