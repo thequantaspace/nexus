@@ -1,6 +1,6 @@
 # Nexus
 
-Nexus is a Slack-like team chat app built as a set of small services in Go, Python and Rust. It's the reference app deployed by [TLM](https://github.com/thequantaspace/tlm-platform), and doubles as the worked example of plugging your own app into TLM through `ServiceBlueprint`s.
+Nexus is a multi-channel conversational chat application built as a set of small services in Go, Python and Rust. It's the reference app deployed by [TLM](https://github.com/thequantaspace/tlm-platform), and doubles as the worked example of plugging your own app into TLM through `ServiceBlueprint`s.
 
 ## Services
 
