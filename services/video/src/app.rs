@@ -375,7 +375,7 @@ async fn observe(State(state): State<AppState>, req: Request, next: Next) -> Res
     }
 
     let mut response = next.run(req).await;
-    // The routing proof (Addendum A.1): every answer on 8443 names its service, the router's own
+    // The routing proof: every answer on 8443 names its service, the router's own
     // 404 and 405 included.
     response
         .headers_mut()

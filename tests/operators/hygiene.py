@@ -1,7 +1,7 @@
 # Copyright 2026 The Nexus Authors
 # SPDX-License-Identifier: Apache-2.0
 """Review finding 4: no hook password in operator logs or in anything the suite writes, and no script prints the
-release record. Plus the brief 8.1 step 7 rerun of hack/install-operators.sh."""
+release record. Plus a rerun of hack/install-operators.sh."""
 import os
 import pathlib
 import re

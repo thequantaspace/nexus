@@ -30,7 +30,7 @@ redis:
 podDisruptionBudget:
   enabled: false
   minAvailable: 1
-# Preferred spread by hostname (decision 32). Off on the free plan, where a tenant has one replica.
+# Preferred spread by hostname. Off on the free plan, where a tenant has one replica.
 podAntiAffinity:
   enabled: false
 image:
@@ -41,7 +41,7 @@ image:
 otel:
   endpoint: http://otel-collector:4318
 
-# Decision 30: sized from measured stub use. They fit the free plan's LimitRange.
+# Sized from measured use. They fit the free plan's LimitRange.
 resources:
   requests:
     cpu: 10m

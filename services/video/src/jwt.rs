@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! HS256 JWT verification with `ring::hmac` and `base64`, no JWT crate (Addendum A.1).
+//! HS256 JWT verification with `ring::hmac` and `base64`, no JWT crate.
 //!
 //! The key is the UTF-8 bytes of JWT_SECRET as given. We accept only `alg` HS256, compare the
 //! signature in constant time (`ring::hmac::verify`), and check iss, aud, tenant and exp with 30 s

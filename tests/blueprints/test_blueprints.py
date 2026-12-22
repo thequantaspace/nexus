@@ -1,6 +1,6 @@
 # Copyright 2026 The Nexus Authors
 # SPDX-License-Identifier: Apache-2.0
-"""8.2: every blueprint passes a server-side dry-run, the negative controls fail, and D32/D33 hold."""
+"""Every blueprint passes a server-side dry-run, the negative controls fail, and the PDB and route rules hold."""
 import copy
 import re
 
@@ -17,7 +17,7 @@ SEARCH = ROOT / "blueprints" / "extra" / "search.yaml"
 EXPECTED = {"postgres", "redis", "auth", "workspace", "messaging", "realtime-gateway", "notification", "video-calls"}
 SERVICES = EXPECTED - {"postgres", "redis"}
 
-# D33: the only routes. Everything else (auth POST /users and GET /validate, realtime-gateway
+# The default catalog's routes, and the only ones. Everything else (auth POST /users and GET /validate, realtime-gateway
 # POST /publish, all of notification, the 9090 port) has none.
 ROUTES = {
     "auth": [("/login", "Exact"), ("/setup", "Exact")],
@@ -61,7 +61,7 @@ NEGATIVE = {
 }
 
 
-# Brief section 1.2: the CRD itself refuses these, with or without the webhook.
+# The CRD itself refuses these, with or without the webhook.
 ONBOARDING_NEGATIVE = {
     "fields override email": ("auth", lambda d: d["spec"]["onboarding"]["provisionAdmin"]["fields"].__setitem__("email", "x@example.com")),
     "hook path with a query": ("auth", lambda d: d["spec"]["onboarding"]["adminStatus"].__setitem__("path", "/users/status?x=1")),
@@ -78,7 +78,7 @@ def test_onboarding_negative_controls_fail(blueprint_crd, control):
     assert r.returncode != 0, f"{control} was accepted"
 
 
-def test_onboarding_hooks_match_the_brief():
+def test_onboarding_hooks_match_the_contract():
     bps = load_blueprints()
     auth, notification = bps["auth"]["spec"], bps["notification"]["spec"]
     assert auth["generatedSecrets"] == [{"name": "auth-jwt", "key": "JWT_SECRET"}]
@@ -161,7 +161,7 @@ def test_no_secret_material():
         assert not re.search(r"BEGIN|password:", p.read_text())
 
 
-# Milestone 10: the optional search blueprint. It is not part of the default catalog.
+# The optional search blueprint. It is not part of the default catalog.
 def search_doc() -> dict:
     return yaml.safe_load(SEARCH.read_text())
 
@@ -181,15 +181,15 @@ def test_search_header_and_name():
     assert search_doc()["metadata"]["name"] == SEARCH.stem
 
 
-def test_search_matches_the_brief():
+def test_search_matches_the_contract():
     spec = search_doc()["spec"]
     assert spec["target"] == {"apiVersion": "nexus.quantaspace.com/v1alpha1", "kind": "SearchService"}
-    # Decision 79: auth for the auth-jwt key, messaging for the query.
+    # auth for the auth-jwt key, messaging for the query.
     assert spec["dependsOn"] == ["auth", "messaging"] and set(spec["dependsOn"]) <= set(load_blueprints())
     assert spec["eligibility"] == {"plans": ["free", "subscription"]} and spec["defaultEnablement"] == "optOut"
     assert spec["valueMapping"] == load_blueprints()["messaging"]["spec"]["valueMapping"]
     assert spec["readiness"] == {"condition": "Deployed"}
-    # D33: one Exact route.
+    # One Exact route.
     assert spec["ingress"] == [{"path": "/search", "pathType": "Exact", "servicePort": 8443}]
     assert not {"onboarding", "generatedSecrets", "platformEgress"} & set(spec)
     assert not re.search(r"BEGIN|password:", SEARCH.read_text())

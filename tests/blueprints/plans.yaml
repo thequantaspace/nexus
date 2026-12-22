@@ -1,6 +1,6 @@
 # Copyright 2026 The Nexus Authors
 # SPDX-License-Identifier: Apache-2.0
-# ADR 0001 decision 6, as the tenant operator's plan ConfigMap will hold it. The keys of autoscaling
+# The plan table, as the tenant operator's plan ConfigMap holds it. The keys of autoscaling
 # and pdb are the chart keys, and the tests pin them: a new key in plan.pdb would fail the charts'
 # closed podAntiAffinity schema.
 free:

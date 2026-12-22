@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # Scaffolds the Helm operators under operators/helm/<name> and trims them to the layout in
-# the M5 design brief (1.1). It owns every file in an operator directory except
+# the standard layout. It owns every file in an operator directory except
 # config/crd/bases/* and config/rbac/role.yaml, which hack/gen-crds.py and
 # hack/gen-operator-rbac.sh generate.
 #
@@ -39,7 +39,7 @@ kind_of() {
   esac
 }
 
-# The seven service charts take their image tag from the operator's environment (brief 1.4).
+# The seven service charts take their image tag from the operator's environment.
 # redis and postgres pin upstream images by digest and have no override.
 is_service() {
   case "$1" in redis | postgres) return 1 ;; *) return 0 ;; esac
@@ -212,7 +212,7 @@ EOF
 
   if is_service "${name}"; then
     env='          env:
-            # hack/install-operators.sh sets the content tag of the service image (brief 1.4).
+            # hack/install-operators.sh sets the content tag of the service image.
             - name: SERVICE_IMAGE_TAG
               value: ""
 '

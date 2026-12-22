@@ -75,7 +75,7 @@ class PeerCertProtocol(H11Protocol):
     """Exposes the client certificate's first SAN to the app as scope["tls_client_san"].
 
     We need this because uvicorn 0.56 puts no peer certificate in the ASGI scope, and the
-    brief wants `tls.client.san` on every span. It relies on uvicorn internals: the
+    the platform wants `tls.client.san` on every span. It relies on uvicorn internals: the
     `H11Protocol.app` attribute and `connection_made`, where the transport's SSL object exists.
     Recheck both whenever we bump uvicorn.
     """

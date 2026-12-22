@@ -1,6 +1,6 @@
 # Copyright 2026 The Nexus Authors
 # SPDX-License-Identifier: Apache-2.0
-"""8.4: the CRD and RBAC generators, their drift checks, and RBAC coverage of every rendered kind.
+"""The CRD and RBAC generators, their drift checks, and RBAC coverage of every rendered kind.
 
 Seeded failures run in a scratch copy of the repo pieces the generators read, so the repo stays untouched.
 The RBAC tests need the cluster `tlm` (kind -> resource mapping and the ServiceMonitor CRD).

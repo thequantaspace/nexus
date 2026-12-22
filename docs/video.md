@@ -17,7 +17,7 @@ Every route but the health checks needs `Authorization: Bearer <jwt>`, a token f
 
 Without a valid token we answer `401 {"error":"unauthorized"}` with `WWW-Authenticate: Bearer`. A store failure is `503 {"error":"unavailable"}`, an unknown path `404 not_found` and a wrong method `405 method_not_allowed`. Every answer on 8443 carries `X-Nexus-Service: video-calls`, the blueprint's name.
 
-We verify tokens ourselves with HS256 and `JWT_SECRET`, using `ring::hmac` and `base64` rather than a JWT crate (Addendum A.1). Spans record `auth_outcome`, never the token.
+We verify tokens ourselves with HS256 and `JWT_SECRET`, using `ring::hmac` and `base64` rather than a JWT crate. Spans record `auth_outcome`, never the token.
 
 ## Participant cap
 
@@ -76,7 +76,7 @@ spec:
     - {path: /rooms, pathType: PathPrefix, servicePort: 8443}
 ```
 
-We route only the endpoints a browser or the public API needs, each to port 8443 (decision 33), and we map `podDisruptionBudget` and `podAntiAffinity` from `plan.pdb` (decision 32).
+We route only the endpoints a browser or the public API needs, each to port 8443, and we map `podDisruptionBudget` and `podAntiAffinity` from `plan.pdb`.
 
 ## Implementation
 

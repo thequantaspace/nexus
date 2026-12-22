@@ -1,6 +1,6 @@
 # Copyright 2026 The Nexus Authors
 # SPDX-License-Identifier: Apache-2.0
-"""Kind-based operator suite (brief 8.1). Run through the Makefile:
+"""Kind-based operator suite. Run through the Makefile:
 
     make operator-test    per-kind lifecycle for all nine kinds, criterion 48, the install rerun, the log scan
     make tenant-run       free and subscription tenants with all CRs, quota, rolling update, PDB and anti-affinity

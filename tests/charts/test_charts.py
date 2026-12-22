@@ -30,7 +30,7 @@ CHARTS = {
     "realtime-gateway": dict(bp="realtime-gateway", lang="rust", hpa=True, pdb=True),
     "notification": dict(bp="notification", lang="py", hpa=False, pdb=True),
     "video": dict(bp="video-calls", lang="rust", hpa=True, pdb=True),
-    # Milestone 10: the optional blueprint in blueprints/extra/. No database Secret (owner answer Q1-A).
+    # The optional blueprint in blueprints/extra/. No database Secret.
     "search": dict(bp="search", lang="go", hpa=True, pdb=True),
 }
 DB_ENV = {"STORE_BACKEND", "DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD", "DB_SSLMODE"}
@@ -44,7 +44,7 @@ ENV = {
     "video": {"MAX_PARTICIPANTS", "JWT_SECRET"} | REDIS_ENV,
     "search": {"JWT_SECRET", "MESSAGING_URL"},
 }
-# Addendum A: the data-store Secret each chart reads, and the backend that reads it.
+# The data-store Secret each chart reads, and the backend that reads it.
 PG_SECRET = {"auth": "pg-auth-app", "workspace": "pg-workspace-app", "messaging": "pg-messaging-app"}
 REDIS_CHARTS = {"realtime-gateway", "notification", "video"}
 COMMON_ENV = {"TENANT_NAME", "PORT", "ADMIN_PORT", "OTEL_EXPORTER_OTLP_ENDPOINT"}
@@ -138,7 +138,7 @@ def test_service_ports_and_selector_labels(chart):
 
 
 def test_service_label_on_pods_but_not_selectors(chart):
-    # Brief section 1.5: TLM's NetworkPolicies select pods by tlm.quantaspace.com/service. Selectors are
+    # TLM's NetworkPolicies select pods by tlm.quantaspace.com/service. Selectors are
     # immutable, so the label stays out of them.
     bp = CHARTS[chart]["bp"]
     objs, _ = render(chart, "subscription.yaml")
@@ -167,7 +167,7 @@ def test_memory_backend_reads_no_redis_secret(chart):
 
 
 def test_secrets_reach_pods_only_through_secret_key_refs(chart):
-    # Addendum A: the JWT key, database and Redis passwords come from Secrets the platform creates.
+    # The JWT key, database and Redis passwords come from Secrets the platform creates.
     # No value or default carries one, and nothing renders a literal value for a secret env.
     objs, _ = render(chart, "subscription.yaml")
     for e in objs["Deployment"]["spec"]["template"]["spec"]["containers"][0]["env"]:
@@ -298,7 +298,7 @@ def test_python_charts_get_tmp(chart):
     assert bool(tmp) == (CHARTS[chart]["lang"] == "py")
 
 
-# Decision 30: chart -> (cpu request, memory request, cpu limit, memory limit)
+# Chart -> (cpu request, memory request, cpu limit, memory limit)
 RESOURCES = {
     "auth": ("10m", "16Mi", "100m", "64Mi"),
     "messaging": ("10m", "16Mi", "100m", "64Mi"),
@@ -345,7 +345,7 @@ def test_pod_anti_affinity_schema_is_closed(chart):
 
 @pytest.mark.parametrize("chart", ["workspace", "messaging", "search"])
 def test_no_features_contract(chart):
-    # Decision 36: the features file is gone, so the chart renders no ConfigMap and the schema rejects `features`.
+    # The features file is gone, so the chart renders no ConfigMap and the schema rejects `features`.
     objs, _ = render(chart, "free.yaml")
     assert "ConfigMap" not in objs
     pod = objs["Deployment"]["spec"]["template"]["spec"]
@@ -417,7 +417,7 @@ def test_video_rejects_small_participant_cap():
 
 
 def test_search_mounts_no_database_secret():
-    # Owner answer QA1-A: search queries messaging and reads no pg-*-app or redis Secret, only the JWT key.
+    # Search queries messaging and reads no pg-*-app or redis Secret, only the JWT key.
     r = helm("search", "subscription.yaml")
     assert r.returncode == 0, r.stderr
     pod = yaml.safe_load_all(r.stdout)

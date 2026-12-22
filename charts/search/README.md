@@ -1,6 +1,6 @@
 # search chart
 
-We deploy the search service here. It has no database: `GET /search` verifies the caller's HS256 JWT and forwards it over mTLS to messaging's internal `GET /messages/search` (owner answer QA1-A). It serves the platform contract (mTLS on 8443, `/healthz`, `/readyz`, `/metrics` on 9090). See `docs/search.md`.
+We deploy the search service here. It has no database: `GET /search` verifies the caller's HS256 JWT and forwards it over mTLS to messaging's internal `GET /messages/search`. It serves the platform contract (mTLS on 8443, `/healthz`, `/readyz`, `/metrics` on 9090). See `docs/search.md`.
 
 Users don't install this chart by hand. The search Helm operator installs it from the optional `search` blueprint (`blueprints/extra/search.yaml`). We install it directly only to verify it, for example with `make chart-test`.
 
@@ -12,7 +12,7 @@ Users don't install this chart by hand. The search Helm operator installs it fro
 | Secrets mounted | `search-tls` (mounted read-only at `/etc/nexus/tls`; the platform issues it). `auth-jwt` is read through a secretKeyRef; nothing in this chart creates it. |
 | Ports | `8443` (mTLS API), `9090` (metrics and health) |
 
-We mount no database Secret. The blueprint declares `dependsOn: [postgres]` only to order startup; the stub keeps no data, so the postgres chart creates no `search` role or database.
+We mount no database Secret. The blueprint declares `dependsOn: [postgres]` only to order startup; search keeps no data, so the postgres chart creates no `search` role or database.
 
 ## Values
 
@@ -33,6 +33,6 @@ We mount no database Secret. The blueprint declares `dependsOn: [postgres]` only
 | `otel.endpoint` | `http://otel-collector:4318` | OTLP/HTTP endpoint for traces. |
 | `podDisruptionBudget.enabled` | `false` | Renders a PodDisruptionBudget. |
 | `podDisruptionBudget.minAvailable` | `1` | PDB minimum available. |
-| `podAntiAffinity.enabled` | `false` | Adds preferred pod anti-affinity by hostname (decision 32). |
-| `resources.requests` | `cpu: 10m, memory: 16Mi` | The same sizing as the other Go stubs (decision 30). |
-| `resources.limits` | `cpu: 100m, memory: 64Mi` | The same sizing as the other Go stubs (decision 30). |
+| `podAntiAffinity.enabled` | `false` | Adds preferred pod anti-affinity by hostname. |
+| `resources.requests` | `cpu: 10m, memory: 16Mi` | The same sizing as the other Go services. |
+| `resources.limits` | `cpu: 100m, memory: 64Mi` | The same sizing as the other Go services. |

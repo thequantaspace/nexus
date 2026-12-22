@@ -33,7 +33,7 @@ It answers `200 {"results":[message…]}`, newest first, the messages that hold 
 
 ## Behaviour
 
-- Messages stay inside the tenant. There is no cross-tenant messaging (decision 36), and the tenant namespace has no network path to another tenant. Every token is checked against our `TENANT_NAME`, too.
+- Messages stay inside the tenant. There is no cross-tenant messaging, and the tenant namespace has no network path to another tenant. Every token is checked against our `TENANT_NAME`, too.
 - We never log or trace a token, message text or search query. Each request logs one line with the route and an `outcome` code, and database errors are logged by SQLSTATE only.
 - We don't use Redis. Fan-out between realtime replicas happens inside realtime-gateway, which owns the tenant's Redis channel.
 
@@ -101,4 +101,4 @@ spec:
     - {path: '/channels/[^/]+/messages', pathType: RegularExpression, servicePort: 8443}
 ```
 
-The blueprint still lists `redis` in `dependsOn`; that only orders startup, because messaging no longer uses Redis. We route only the endpoints a browser or the public API needs, each to port 8443 (decision 33), and we map `podDisruptionBudget` and `podAntiAffinity` from `plan.pdb` (decision 32).
+The blueprint still lists `redis` in `dependsOn`; that only orders startup, because messaging no longer uses Redis. We route only the endpoints a browser or the public API needs, each to port 8443, and we map `podDisruptionBudget` and `podAntiAffinity` from `plan.pdb`.

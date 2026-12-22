@@ -36,7 +36,7 @@ spec:
             - --health-probe-bind-address=:8081
             - --metrics-bind-address=:8080
           env:
-            # hack/install-operators.sh sets the content tag of the service image (brief 1.4).
+            # hack/install-operators.sh sets the content tag of the service image.
             - name: SERVICE_IMAGE_TAG
               value: ""
           securityContext:

@@ -19,7 +19,7 @@ spec:
     podAntiAffinity: plan.pdb
   readiness:
     condition: Deployed
-  # Only this blueprint's pods may reach the platform SMTP server (decision 44).
+  # Only this blueprint's pods may reach the platform SMTP server.
   platformEgress: [mail]
   onboarding:
     inviteAdmin: {path: /welcome, servicePort: 8443}

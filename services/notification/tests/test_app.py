@@ -125,7 +125,7 @@ def test_one_span_per_request_with_resource(service, exporter):
     ],
 )
 def test_every_service_answer_names_the_service(service, method, path, code):
-    # POST /notify is removed (owner default QA3): it answers the framework's 404, never 501.
+    # POST /notify is removed: it answers the framework's 404, never 501.
     response = service.request(method, path)
     assert response.status_code == code
     assert response.headers["x-nexus-service"] == SERVICE

@@ -172,7 +172,7 @@ def test_redis_schema_rejects(bad):
 def test_postgres_objects():
     docs = render("postgres")
     assert sorted(d["kind"] for d in docs) == ["Cluster"] + ["Database"] * 3 + ["Secret"] * 3
-    assert set(of_kind(docs, "Cluster")) == {"postgres-db"}, "the Cluster must not be named postgres (5.4)"
+    assert set(of_kind(docs, "Cluster")) == {"postgres-db"}, "the Cluster must not be named postgres"
 
 
 def test_postgres_secrets():
@@ -256,7 +256,7 @@ def test_redis_pods_carry_the_service_label_outside_the_selector():
     assert "tlm.quantaspace.com/service" not in sts["spec"]["selector"]["matchLabels"]
 
 
-# Addendum A: the service charts read these Secrets only through secretKeyRefs.
+# The service charts read these Secrets only through secretKeyRefs.
 
 SERVICE_CHARTS = {"auth": "auth", "workspace": "workspace", "messaging": "messaging",
                   "realtime-gateway": "realtime-gateway", "notification": "notification", "video": "video-calls",

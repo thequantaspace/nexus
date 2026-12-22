@@ -1,11 +1,11 @@
 # Copyright 2026 The Nexus Authors
 # SPDX-License-Identifier: Apache-2.0
-"""D13 in Python, for tests only: resolves a blueprint's valueMapping into the child CR spec.
+"""The valueMapping resolver in Python, for tests only: resolves a blueprint's valueMapping into the child CR spec.
 
     python resolver.py           write golden/<blueprint>-<fixture>.yaml
     python resolver.py --check   fail on any difference from the files on disk
 
-The goldens are the contract with the Go resolver in milestone 6: it must produce the same specs
+The goldens are the contract with the Go resolver in the tenant operator: it must produce the same specs
 from the same fixtures.
 """
 import copy

@@ -1,6 +1,6 @@
 # postgres chart
 
-We run a tenant's Postgres here: one CloudNativePG `Cluster`, and for each application a role, a database and a credentials Secret. The `postgres` blueprint installs it through the `PostgresInstance` Helm operator (decision 27). The CloudNativePG operator itself comes with the platform.
+We run a tenant's Postgres here: one CloudNativePG `Cluster`, and for each application a role, a database and a credentials Secret. The `postgres` blueprint installs it through the `PostgresInstance` Helm operator. The CloudNativePG operator itself comes with the platform.
 
 ## What it renders
 

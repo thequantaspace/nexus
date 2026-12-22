@@ -1,6 +1,6 @@
 # Copyright 2026 The Nexus Authors
 # SPDX-License-Identifier: Apache-2.0
-"""Brief 8.1 tenant-shaped run: all CRs of a free and of a subscription tenant, in dependsOn order."""
+"""Tenant-shaped run: all CRs of a free and of a subscription tenant, in dependsOn order."""
 import time
 import traceback
 
@@ -9,7 +9,7 @@ import yaml
 from nx import (BLUEPRINTS, REC, ROOT, SERVICES, Timeout, apply, cr, deployed, ens_create, ens_delete, golden, helm,
                 instance_sel, kj, resource, revision, secret_value, wait_ready, wait_until, workload_state)
 
-# Brief 5.7 sums (inferred from chart values): pods, requests.cpu (m), limits.cpu (m), requests.memory (Mi), limits.memory (Mi)
+# Expected sums (inferred from chart values): pods, requests.cpu (m), limits.cpu (m), requests.memory (Mi), limits.memory (Mi)
 TABLE = {"free": (8, 195, 1350, 496, 1184), "subscription": (18, 525, 3350, 1296, 2970)}
 FIXTURE = {"free": "free", "subscription": "subscription-video"}
 NAME = {"free": "m5t-free", "subscription": "m5t-sub"}

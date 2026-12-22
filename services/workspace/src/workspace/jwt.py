@@ -11,7 +11,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""HS256 JWT verification with the standard library (Addendum A.1), no JWT package.
+"""HS256 JWT verification with the standard library, no JWT package.
 
 The key is the UTF-8 bytes of JWT_SECRET as given. We accept only alg HS256, compare the
 signature in constant time, and check iss, aud, tenant and exp (30 s leeway). The token itself

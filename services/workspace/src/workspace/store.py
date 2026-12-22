@@ -11,7 +11,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""WorkspaceStore: channels and their members. One tenant is one workspace (owner default QA2).
+"""WorkspaceStore: channels and their members. One tenant is one workspace.
 
 The handlers depend on this interface only. MemoryStore serves tests and STORE_BACKEND=memory;
 workspace.postgres.PostgresStore serves a tenant.

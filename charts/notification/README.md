@@ -2,7 +2,7 @@
 
 We deploy the notification service here. It serves the platform contract (mTLS on 8443, `/healthz`, `/readyz`, `/metrics` on 9090). `POST /welcome` sends the admin's welcome email through SMTP, and only to callers whose client certificate SAN is in `internalClients`. `POST /notify` still answers 501.
 
-Users don't install this chart by hand. The Helm operator from M5 installs it from the `notification` blueprint. We install it directly only to verify it, for example with `make chart-test`.
+Users don't install this chart by hand. The Helm operator installs it from the `notification` blueprint. We install it directly only to verify it, for example with `make chart-test`.
 
 ## In-cluster names
 
@@ -29,6 +29,6 @@ Users don't install this chart by hand. The Helm operator from M5 installs it fr
 | `otel.endpoint` | `http://otel-collector:4318` | OTLP/HTTP endpoint for traces. |
 | `podDisruptionBudget.enabled` | `false` | Renders a PodDisruptionBudget. |
 | `podDisruptionBudget.minAvailable` | `1` | PDB minimum available. |
-| `podAntiAffinity.enabled` | `false` | Adds preferred pod anti-affinity by hostname (decision 32). |
-| `resources.requests` | `cpu: 10m, memory: 64Mi` | Sized from measured stub use (decision 30). |
-| `resources.limits` | `cpu: 150m, memory: 160Mi` | Sized from measured stub use (decision 30). |
+| `podAntiAffinity.enabled` | `false` | Adds preferred pod anti-affinity by hostname. |
+| `resources.requests` | `cpu: 10m, memory: 64Mi` | Sized from measured use. |
+| `resources.limits` | `cpu: 150m, memory: 160Mi` | Sized from measured use. |

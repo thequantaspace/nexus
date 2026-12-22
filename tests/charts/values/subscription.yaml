@@ -1,6 +1,6 @@
 # Copyright 2026 The Nexus Authors
 # SPDX-License-Identifier: Apache-2.0
-# The plan table's subscription shape (decision 6). Charts without a key ignore nothing: the test
+# The plan table's subscription shape. Charts without a key ignore nothing: the test
 # only passes the keys a chart declares.
 tenantName: t1
 replicaCount: 2

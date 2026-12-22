@@ -2,7 +2,7 @@
 
 We deploy the video service here: call rooms and their participant counts, kept in the tenant's Redis with a 24 h TTL. It serves the platform contract (mTLS on 8443, `/healthz`, `/readyz`, `/metrics` on 9090) and verifies the caller's HS256 JWT on every business endpoint. See `docs/video.md`.
 
-Users don't install this chart by hand. The Helm operator from M5 installs it from the `video-calls` blueprint. We install it directly only to verify it, for example with `make chart-test`.
+Users don't install this chart by hand. The Helm operator installs it from the `video-calls` blueprint. We install it directly only to verify it, for example with `make chart-test`.
 
 ## In-cluster names
 
@@ -33,6 +33,6 @@ Users don't install this chart by hand. The Helm operator from M5 installs it fr
 | `otel.endpoint` | `http://otel-collector:4318` | OTLP/HTTP endpoint for traces. |
 | `podDisruptionBudget.enabled` | `false` | Renders a PodDisruptionBudget. |
 | `podDisruptionBudget.minAvailable` | `1` | PDB minimum available. |
-| `podAntiAffinity.enabled` | `false` | Adds preferred pod anti-affinity by hostname (decision 32). |
-| `resources.requests` | `cpu: 10m, memory: 16Mi` | Sized from measured stub use (decision 30). |
-| `resources.limits` | `cpu: 100m, memory: 64Mi` | Sized from measured stub use (decision 30). |
+| `podAntiAffinity.enabled` | `false` | Adds preferred pod anti-affinity by hostname. |
+| `resources.requests` | `cpu: 10m, memory: 16Mi` | Sized from measured use. |
+| `resources.limits` | `cpu: 100m, memory: 64Mi` | Sized from measured use. |

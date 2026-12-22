@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Answers full-text search over the tenant's messages. We added it in TLM milestone 10 as the seventh service, to show that an app can add a kind to TLM with no TLM code change.
+Answers full-text search over the tenant's messages. It is the seventh service, and shows that an app can add a kind to TLM with no TLM code change.
 
 ## Endpoints
 
@@ -26,11 +26,11 @@ Every response on 8443 carries `X-Nexus-Service: search`.
 
 ## How it works
 
-Search is a facade (ADR 0001 decision 79, shape A). We verify the token ourselves, then call messaging's internal `GET /messages/search` over mTLS, forwarding the caller's token, and pass its results through. Messaging admits us because our client certificate's DNS SAN `search` is in its `INTERNAL_CLIENTS`. The work happens in messaging's Postgres, on a GIN index over a generated `tsvector` column ([messaging](messaging.md)).
+Search is a facade. We verify the token ourselves, then call messaging's internal `GET /messages/search` over mTLS, forwarding the caller's token, and pass its results through. Messaging admits us because our client certificate's DNS SAN `search` is in its `INTERNAL_CLIENTS`. The work happens in messaging's Postgres, on a GIN index over a generated `tsvector` column ([messaging](messaging.md)).
 
-Search keeps no data and gets no database (owner answer Q1-A), so the postgres chart creates no `search` role, database or Secret, and the postgres goldens are unchanged.
+Search keeps no data and gets no database, so the postgres chart creates no `search` role, database or Secret, and the postgres goldens are unchanged.
 
-A query can carry personal data, so we never log or trace it, nor the token. Metrics and spans carry the route template `route="/search"`, not the query string. Each request logs one line with the route and an `outcome` code. The gateway access log drops query strings (decision 47) and the Collector strips them (decision 50).
+A query can carry personal data, so we never log or trace it, nor the token. Metrics and spans carry the route template `route="/search"`, not the query string. Each request logs one line with the route and an `outcome` code. The gateway access log drops query strings and the Collector strips them.
 
 ## Config
 
@@ -89,7 +89,7 @@ We depend on auth for the `auth-jwt` Secret and on messaging for the query; post
 
 ## Why it is "extra"
 
-We keep search out of the default catalog. `make install-blueprints` applies `blueprints/*.yaml` without recursing, and the TLM contract fixtures copy the same glob, so neither picks up `extra/`. The TLM e2e hard-codes the default catalog's routes and free service set, so adding search there would change every earlier group. Instead the default catalog stays at eight, and the TLM demo and e2e register search on demand and remove it afterwards:
+We keep search out of the default catalog. `make install-blueprints` applies `blueprints/*.yaml` without recursing, and the TLM contract fixtures copy the same glob, so neither picks up `extra/`. The TLM e2e hard-codes the default catalog's routes and free service set, so adding search there would change every earlier group. Instead the default catalog stays at eight, and the TLM end-to-end run registers search on demand and removes it afterwards:
 
 ```sh
 kubectl apply --server-side -f blueprints/extra/search.yaml   # every eligible tenant gets search

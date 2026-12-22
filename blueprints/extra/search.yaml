@@ -12,7 +12,7 @@ spec:
   target:
     apiVersion: nexus.quantaspace.com/v1alpha1
     kind: SearchService
-  # auth for the auth-jwt key, messaging for the query; search keeps no data (Q1-A, ADR 0001 decision 79).
+  # auth for the auth-jwt key, messaging for the query; search keeps no data.
   dependsOn: [auth, messaging]
   eligibility:
     plans: [free, subscription]

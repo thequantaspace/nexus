@@ -33,7 +33,7 @@ The Helm operator names the release after the CR, and the charts hard-code their
 
 ## What `Deployed` means
 
-`Deployed=True` means the release installed or upgraded without error. It does not mean the pods are Ready: it was True while a Deployment had no pods. `ReleaseFailed=True` carries Helm's error. The status has no `observedGeneration`. Milestone 6 adds the workload readiness check.
+`Deployed=True` means the release installed or upgraded without error. It does not mean the pods are Ready: it was True while a Deployment had no pods. `ReleaseFailed=True` carries Helm's error. The status has no `observedGeneration`. The tenant operator adds the workload readiness check.
 
 ## Deletion
 

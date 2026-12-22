@@ -90,7 +90,7 @@ install-operators:
 check-operators:
 	tests/operators/check_operators.sh
 
-# Kind suite (brief 8.1), needs the cluster `tlm` with operators and blueprints installed. Rerunnable; it creates and
+# Kind suite, needs the cluster `tlm` with operators and blueprints installed. Rerunnable; it creates and
 # deletes its own ExtendedNamespaces (m5t-*). About 12 minutes: the kinds run in parallel and the idempotency wait is 130 s.
 operator-test:
 	cd tests/operators && uv run python -m unittest -q test_clock && uv run python run.py lifecycle

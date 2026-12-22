@@ -34,7 +34,7 @@ class Mailer(Protocol):
 
 
 class SmtpMailer:
-    """Plain SMTP with no auth and no TLS (decision 44 allows this for the demo Mailpit)."""
+    """Plain SMTP with no auth and no TLS (the platform Mailpit accepts that)."""
 
     def __init__(self, host: str, port: int) -> None:
         self.host = host

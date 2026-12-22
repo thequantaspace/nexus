@@ -6,7 +6,7 @@
 # Required. The blueprint's valueMapping sets it. The release must live in the namespace tenant-<tenantName>.
 tenantName: ""
 
-# Total pods (decision 31). redis-0 is the primary; the others replicate from it asynchronously.
+# Total pods. redis-0 is the primary; the others replicate from it asynchronously.
 replicas: 1
 
 auth:

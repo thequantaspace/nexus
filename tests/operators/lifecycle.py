@@ -1,6 +1,6 @@
 # Copyright 2026 The Nexus Authors
 # SPDX-License-Identifier: Apache-2.0
-"""Brief 8.1: the per-kind lifecycle on the kind cluster. One tenant namespace per kind, kinds in parallel."""
+"""The per-kind lifecycle on the kind cluster. One tenant namespace per kind, kinds in parallel."""
 import copy
 import time
 import traceback

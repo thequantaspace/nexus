@@ -20,10 +20,10 @@ Without a valid token we answer `401 {"error":"unauthorized"}` with `WWW-Authent
 
 ## Behaviour
 
-- One tenant is one workspace (owner default QA2). The first migration creates `#general`.
-- We verify each token ourselves with HS256 and `JWT_SECRET` (Addendum A.1): `alg` must be HS256, `iss` `nexus-auth`, `aud` `nexus`, `tenant` equal to `TENANT_NAME`, `exp` within 30 s leeway and `sub` a UUID. We don't call auth, so a request costs no round trip. Spans record `auth_outcome`, never the token.
+- One tenant is one workspace. The first migration creates `#general`.
+- We verify each token ourselves with HS256 and `JWT_SECRET`: `alg` must be HS256, `iss` `nexus-auth`, `aud` `nexus`, `tenant` equal to `TENANT_NAME`, `exp` within 30 s leeway and `sub` a UUID. We don't call auth, so a request costs no round trip. Spans record `auth_outcome`, never the token.
 - The first request from a user adds them to `#general`, so the admin is in it after signing in. We remember up to 10,000 users per process to skip the repeat insert.
-- Channels and members belong to one tenant. There are no shared channels across tenants (decision 36).
+- Channels and members belong to one tenant. There are no shared channels across tenants.
 
 ## Storage
 
@@ -72,7 +72,7 @@ spec:
     - {path: /members, pathType: Exact, servicePort: 8443}
 ```
 
-We route only the endpoints a browser or the public API needs, each to port 8443 (decision 33), and we map `podDisruptionBudget` and `podAntiAffinity` from `plan.pdb` (decision 32).
+We route only the endpoints a browser or the public API needs, each to port 8443, and we map `podDisruptionBudget` and `podAntiAffinity` from `plan.pdb`.
 
 ## Implementation
 

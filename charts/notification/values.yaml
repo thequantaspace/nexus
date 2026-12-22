@@ -16,7 +16,7 @@ smtp:
   host: mailpit.platform-mail.svc.cluster.local.
   port: 1025
 
-# Where the welcome claims live (tlm-platform ADR 0001 decision 56). redis: the tenant's Redis, shared by
+# Where the welcome claims live. redis: the tenant's Redis, shared by
 # every replica, so one Idempotency-Key sends once across them. memory: one process only, for tests.
 storeBackend: redis
 # The redis chart's credentials Secret. Its host, port and password keys become REDIS_HOST, REDIS_PORT
@@ -38,7 +38,7 @@ internalClients:
 podDisruptionBudget:
   enabled: false
   minAvailable: 1
-# Preferred spread by hostname (decision 32). Off on the free plan, where a tenant has one replica.
+# Preferred spread by hostname. Off on the free plan, where a tenant has one replica.
 podAntiAffinity:
   enabled: false
 image:
@@ -49,7 +49,7 @@ image:
 otel:
   endpoint: http://otel-collector:4318
 
-# Decision 30: sized from measured stub use. They fit the free plan's LimitRange.
+# Sized from measured use. They fit the free plan's LimitRange.
 resources:
   requests:
     cpu: 10m

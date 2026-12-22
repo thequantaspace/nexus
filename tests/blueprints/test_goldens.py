@@ -1,6 +1,6 @@
 # Copyright 2026 The Nexus Authors
 # SPDX-License-Identifier: Apache-2.0
-"""8.3: the resolved child CR specs are valid against the chart schema, render, and pass the generated CRD."""
+"""The resolved child CR specs are valid against the chart schema, render, and pass the generated CRD."""
 import copy
 import json
 import subprocess
@@ -61,7 +61,7 @@ def test_video_is_only_resolved_where_enabled():
 
 
 def test_no_golden_carries_features():
-    # Decision 36: TLM defines no platform features, so no chart receives a features block.
+    # TLM defines no platform features, so no chart receives a features block.
     assert [n for n, spec in GOLDENS.items() if "features" in spec] == []
 
 
