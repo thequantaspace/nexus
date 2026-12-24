@@ -18,6 +18,9 @@ RS_SERVICES := realtime-gateway video
 SERVICE_CHARTS := auth workspace messaging realtime-gateway notification video search
 OPERATORS := $(SERVICE_CHARTS) redis postgres
 CHARTS := $(OPERATORS)
+# Rust builds take gigabytes per service, so we delete target/ (debug and release) after each run, also a failed one.
+# "make test CARGO_CLEAN=" keeps it, for faster repeated runs.
+CARGO_CLEAN ?= cargo clean --quiet
 GEN_OPERATORS := $(foreach o,$(OPERATORS),$(if $(wildcard charts/$(o)/values.schema.json),$(o)))
 
 .PHONY: test lint contract-test store-contract-test images chart-test dashboards crds crd-check rbac rbac-check goldens golden-check \
@@ -27,13 +30,13 @@ test:
 	@set -e; \
 	for s in $(GO_SERVICES); do echo "==> test $$s"; (cd services/$$s && go test -race ./...); done; \
 	for s in $(PY_SERVICES); do echo "==> test $$s"; (cd services/$$s && uv run pytest); done; \
-	for s in $(RS_SERVICES); do echo "==> test $$s"; (cd services/$$s && cargo test); done
+	for s in $(RS_SERVICES); do echo "==> test $$s"; (cd services/$$s && trap "$(CARGO_CLEAN)" EXIT && cargo test); done
 
 lint:
 	@set -e; \
 	for s in $(GO_SERVICES); do echo "==> lint $$s"; (cd services/$$s && go vet ./... && golangci-lint run --config ../../.golangci.yml ./...); done; \
 	for s in $(PY_SERVICES); do echo "==> lint $$s"; (cd services/$$s && uv run ruff check && uv run ruff format --check); done; \
-	for s in $(RS_SERVICES); do echo "==> lint $$s"; (cd services/$$s && cargo fmt --check && cargo clippy --all-targets -- -D warnings); done
+	for s in $(RS_SERVICES); do echo "==> lint $$s"; (cd services/$$s && trap "$(CARGO_CLEAN)" EXIT && cargo fmt --check && cargo clippy --all-targets -- -D warnings); done
 
 contract-test:
 	hack/contract-test.sh
