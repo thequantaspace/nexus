@@ -32,12 +32,14 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "${ROOT}/hack/lib/kind-images.sh"
 
 main() {
-  local names=("$@") name image old
+  local names=("$@") name image old old_build
   [[ ${#names[@]} -gt 0 ]] || names=("${ALL[@]}")
   for name in "${names[@]}"; do
     [[ -f "${ROOT}/services/${name}/Dockerfile" ]] || die "services/${name}/Dockerfile not found"
     log "building nexus-${name}"
     old="$(image_id "nexus-${name}:dev")"
+    old_build="$(image_id "nexus-${name}:build")"
+    docker build --network "${DOCKER_BUILD_NETWORK}" --target build -t "nexus-${name}:build" "${ROOT}/services/${name}" >&2
     docker build --network "${DOCKER_BUILD_NETWORK}" -t "nexus-${name}:dev" "${ROOT}/services/${name}" >&2
     image="$(content_image "nexus-${name}:dev" "nexus-${name}")"
     if [[ "${KIND_LOAD}" == "1" ]]; then
@@ -48,6 +50,9 @@ main() {
     fi
     # A changed build leaves the previous image untagged; those filled the disk once.
     drop_superseded "${old}" "nexus-${name}:dev"
+    # The same for the compile stage, which holds the release build and its dependencies. We tag it so that we can find
+    # the previous one. The current one stays: without it, an unchanged build compiles again.
+    drop_superseded "${old_build}" "nexus-${name}:build"
     printf '%s %s\n' "${name}" "${image}"
   done
 }
