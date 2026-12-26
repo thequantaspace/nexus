@@ -53,11 +53,12 @@ kinds="$( { render; render "${sub[@]}"; } | awk '
 ' | sort -u)"
 
 # "group resource" for each rendered kind, from the live API.
+# awk reads every line: if it stopped at the match, kubectl could die of SIGPIPE, which pipefail makes fatal.
 pairs=""
 while read -r group k; do
   api="$group"; [[ "$group" == core ]] && api=""
   res="$(kubectl --context "$ctx" api-resources --api-group="$api" --no-headers 2>/dev/null \
-    | awk -v k="$k" '$NF == k { print $1; exit }')"
+    | awk -v k="$k" '$NF == k && !found { print $1; found = 1 }')"
   [[ -n "$res" ]] || { echo "gen-operator-rbac: no resource for kind $k in group '$group' on $ctx" >&2; exit 1; }
   pairs+="$group $res"$'\n'
 done <<< "$kinds"
