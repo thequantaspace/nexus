@@ -35,6 +35,8 @@ Nexus is a multi-channel conversational chat application built as a set of small
 
 `make test` and `make lint` run each service's own tests and linters. `make contract-test` runs every image as a black box against the service contract, and `make store-contract-test` runs the store suites against a real Postgres. `make chart-test`, `make blueprint-test` and `make generator-test` cover the charts, the blueprints and the generators. `make operator-test` runs the operator lifecycle on a kind cluster that has TLM installed.
 
+Rust builds take gigabytes per service, so `make test` and `make lint` delete each Rust service's `target/` when it finishes. `make test CARGO_CLEAN=` keeps it, which makes repeated runs faster. `hack/build-images.sh` deletes the compile image that a new build replaces.
+
 ## Notes
 
 - We removed the cross-tenant feature: the workspace and messaging charts take no `features` values, and the tenant operator's ClusterRole (`deploy/tlm/tenant-operator-rbac.yaml`) lets it manage the Nexus kinds.
