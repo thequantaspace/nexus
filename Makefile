@@ -75,11 +75,11 @@ goldens:
 golden-check:
 	cd tests/blueprints && uv run python resolver.py --check
 
-# Offline generator tests (no cluster).
+# Needs a cluster with the ServiceMonitor and CloudNativePG CRDs, to map kinds to resources (KUBE_CONTEXT, default kind-tlm).
 generator-test:
 	cd tests/generators && uv run pytest -q
 
-# Needs the kind cluster `tlm` with the ServiceBlueprint CRD (server-side dry-runs).
+# Needs a cluster with the ServiceBlueprint CRD, for server-side dry-runs (KUBE_CONTEXT, default kind-tlm).
 blueprint-test:
 	cd tests/blueprints && uv run pytest -q
 

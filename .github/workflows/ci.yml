@@ -1,0 +1,118 @@
+# Copyright 2026 The Nexus Authors
+# SPDX-License-Identifier: Apache-2.0
+
+# Fast CI on standard runners: service tests and lint, the chart, generator and blueprint checks, and the
+# black-box contract test of every image. We run operator-test (it needs a cluster with TLM installed) and
+# store-contract-test (it runs Postgres in a cluster) locally.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  services:
+    name: make ${{ matrix.target }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [test, lint]
+    env:
+      GOLANGCI_LINT_VERSION: v2.16.0
+      RUST_TOOLCHAIN: 1.100.0   # the version in the Rust Dockerfiles
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: 1.27.5   # the version in the Go Dockerfiles
+          cache-dependency-path: services/*/go.sum
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.1"   # the version in the Python Dockerfiles
+          enable-cache: true
+          cache-dependency-glob: services/*/uv.lock
+      - name: Install the Rust toolchain
+        run: |
+          rustup toolchain install "${RUST_TOOLCHAIN}" --profile minimal --component rustfmt,clippy
+          rustup default "${RUST_TOOLCHAIN}"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.target }}
+          workspaces: |
+            services/realtime-gateway -> target
+            services/video -> target
+      - name: Install golangci-lint
+        if: matrix.target == 'lint'
+        run: go install "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@${GOLANGCI_LINT_VERSION}"
+      # The runner is thrown away, so we keep target/ for rust-cache instead of deleting it.
+      - name: make ${{ matrix.target }}
+        run: make ${{ matrix.target }} CARGO_CLEAN=
+
+  # rbac-check, generator-test and blueprint-test map kinds to resources and run server-side dry-runs,
+  # so they need an API server. A bare kind cluster with the CRDs that the charts render is enough.
+  charts:
+    name: charts, generators and blueprints
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      KUBE_CONTEXT: kind-nexus-ci
+      # The versions that tlm-platform installs.
+      PROMETHEUS_OPERATOR_VERSION: v0.95.2
+      CNPG_VERSION: 1.31.0
+      # The tlm-platform commit whose ServiceBlueprint CRD we test against. Move it when that CRD changes.
+      TLM_PLATFORM_REF: 328e117a483f9c19274e50b9249db76b4c6fab2a
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.1"   # the version in the Python Dockerfiles
+          enable-cache: true
+          cache-dependency-glob: tests/*/uv.lock
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.3
+      - name: make chart-test crd-check golden-check
+        run: make chart-test crd-check golden-check
+      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          version: v0.33.0
+          cluster_name: nexus-ci
+          wait: 120s
+      - name: Install the CRDs
+        shell: bash   # adds pipefail, so a failed CloudNativePG download fails here
+        run: |
+          k() { kubectl --context "${KUBE_CONTEXT}" "$@"; }
+          k apply --server-side -f "https://raw.githubusercontent.com/prometheus-operator/prometheus-operator/${PROMETHEUS_OPERATOR_VERSION}/example/prometheus-operator-crd/monitoring.coreos.com_servicemonitors.yaml"
+          k apply --server-side -f "https://raw.githubusercontent.com/thequantaspace/tlm-platform/${TLM_PLATFORM_REF}/config/crd/bases/tlm.quantaspace.com_serviceblueprints.yaml"
+          curl -fsSL "https://github.com/cloudnative-pg/cloudnative-pg/releases/download/v${CNPG_VERSION}/cnpg-${CNPG_VERSION}.yaml" |
+            yq 'select(.kind == "CustomResourceDefinition")' | k apply --server-side -f -
+          k wait --for=condition=Established crd --all --timeout=60s
+      - name: make rbac-check generator-test blueprint-test
+        run: make rbac-check generator-test blueprint-test
+
+  contract:
+    name: make contract-test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the service images
+        run: KIND_LOAD=0 hack/build-images.sh
+      - name: make contract-test
+        run: make contract-test
